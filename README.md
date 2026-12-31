@@ -149,6 +149,23 @@ may take unattended. In a job's session, the plugin's worker facet watches the s
 - **Outbox**: still parked until a draft-producing job exists (nothing drafts yet). The `memories` ledger table links
   each finished run's memory document to its job.
 
+## The outbox: drafts and release (0.13.0)
+
+A run can put something in the **outbox** instead of doing it: a Draft thing (`ekajaya.proactive.draft`) in its plane.
+
+- **Producer**: in a job session (the session whose agents hold the job's Job thing), the harness part gives the
+  agents the tool `ekajaya__proactive__job__draft({ kind, title, content })`. It calls the server-only `OutboxSink`
+  (`ekajaya.proactive.outbox-sink`, worker or server), which finds the session's running job and run and makes the
+  Draft thing in the job's plane with `status: pending`.
+- **Draft page**: shows the content, a link to its job, and **Release** / **Discard** for an Editor. Only a pending
+  draft can be decided.
+  - **Release** marks it released and sends a follow-up input to the job's session ("A person released your draft
+    "…" (…): … Carry it out now.") — the agent carries it out (its tools still go through the risk gate).
+  - **Discard** marks it discarded; nothing is carried out.
+- **Where they show**: the plane overview lists drafts (kind · status); the Job page's History lists the job's
+  drafts; the Kanban board is unchanged.
+- Outbox rows live as keyed documents (`draft-state`) and are listed by `KernelStore.listDrafts`.
+
 ## Board feed
 
 `GET /x/ekajaya.proactive/board` answers this plugin's jobs as a board feed (version 1), for `ekajaya.kanban` or any
@@ -159,8 +176,8 @@ contract is the JSON alone (see `board.ts`).
 
 ## Still to come
 
-- The outbox / draft-release, with the first draft-producing jobs (email/calendar); and the implementation jobs from
-  the Notion plan (first jobs, observe pilot).
+- The implementation jobs from the Notion plan (first jobs — e.g. email/calendar drafts, which use the outbox — and
+  the observe pilot).
 
 ## Develop
 

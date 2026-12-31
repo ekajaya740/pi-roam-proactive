@@ -11,6 +11,7 @@ import {
 	oneOf,
 	opt,
 	participant,
+	Server,
 	type Static,
 	str,
 	viewer,
@@ -268,12 +269,16 @@ export const CostInfo = obj({ cost: str(), run: str(), cents: int(), at: int() }
 /** One memory note of the job (a Markdown document in the plane), as the job's history shows it. */
 export const MemoryInfo = obj({ memory: str(), name: str(), at: int() });
 
-/** A job's history: its runs, receipts, costs and memory notes, oldest first. */
+/** One outbox draft of the job, as the job's history shows it. */
+export const DraftInfo = obj({ draft: str(), kind: str(), title: str(), status: str(), at: int() });
+
+/** A job's history: its runs, receipts, costs, memory notes and drafts, oldest first. */
 export const JobHistory = obj({
 	runs: arr(RunInfo),
 	receipts: arr(ReceiptInfo),
 	costs: arr(CostInfo),
 	memories: arr(MemoryInfo),
+	drafts: arr(DraftInfo),
 });
 /** A job's history. */
 export type JobHistory = Static<typeof JobHistory>;
@@ -429,4 +434,106 @@ export const ToolApproval = proactivePlugin.request("approval", {
 	describe: ({ action, tool, target }) => `${action}: ${tool} — ${target}`,
 	waiting: "Waiting for a person to approve an action beyond the job's mandate",
 	lasts: MAX_APPROVAL_MINUTES * 60 * 1000,
+});
+
+/** A draft's status: waiting for a person, released (carried out), or discarded. */
+export const DRAFT_STATUSES = ["pending", "released", "discarded"] as const;
+
+/** A draft's status (`DRAFT_STATUSES`). */
+export const DraftStatus = oneOf("pending", "released", "discarded");
+/** A draft's status (`DRAFT_STATUSES`). */
+export type DraftStatus = Static<typeof DraftStatus>;
+
+/**
+ * A draft in the outbox (`ekajaya.proactive.draft`): something a run wrote for a person to release — a message, a
+ * hold, a note, a change — kept in the plane instead of being done. Releasing it tells the job's session to carry it
+ * out; discarding it ends it.
+ */
+const draftFields = {
+	/** The job that drafted it. */
+	job: str(),
+	/** The plane workspace it lives in (and the job's). */
+	plane: str(),
+	/** The run that drafted it ("" when unknown). */
+	run: str(),
+	/** What kind of thing it is: message, hold, note, ... */
+	kind: str(),
+	/** One line naming it. */
+	title: str(),
+	/** The exact draft: what will be carried out or sent when a person releases it. */
+	content: str(),
+	/** Pending, released or discarded. */
+	status: DraftStatus,
+	/** When it was drafted. */
+	createdAt: int(),
+	/** When a person released or discarded it (0 while pending). */
+	decidedAt: int(),
+	/** Who decided it (their person id; "" while pending). */
+	decidedBy: str(),
+};
+
+/** A draft's state. */
+export const DraftState = obj(draftFields);
+/** A draft's state. */
+export type DraftState = Static<typeof DraftState>;
+
+/** What a new draft starts with. */
+export const DEFAULT_DRAFT: DraftState = {
+	job: "",
+	plane: "",
+	run: "",
+	kind: "",
+	title: "",
+	content: "",
+	status: "pending",
+	createdAt: 0,
+	decidedAt: 0,
+	decidedBy: "",
+};
+
+/** A draft's one view (`ekajaya.proactive.draft`). */
+export const DraftView = proactivePlugin.view("draft");
+
+/** A draft in the outbox: Release and Discard for an Editor; Read gives the fields. */
+export const DraftKind = proactivePlugin.thing("draft", {
+	version: 1,
+	state: { ...draftFields },
+	methods: {
+		/** Releases a pending draft: tells the job's session to carry it out now. */
+		releaseDraft: method(),
+		/** Discards a pending draft: it is never carried out. */
+		discardDraft: method(),
+	},
+	ticks: {
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["job", "plane", "run", "kind", "title", "content", "status", "createdAt", "decidedAt", "decidedBy"],
+			atLeast: viewer,
+		},
+		write: {
+			label: messages.message("tickWrite"),
+			for: "people",
+			gives: ["read", "releaseDraft", "discardDraft"],
+			atLeast: editor,
+		},
+	},
+});
+
+/**
+ * The outbox sink (`ekajaya.proactive.outbox-sink`): the door a job session's worker tool (`draft`) puts a draft
+ * through. The server resolves the job and run from the session, makes the Draft thing in the job's plane; the
+ * session worker only (or the server).
+ */
+export const OutboxSink = proactivePlugin.remote("outbox-sink", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: {
+		/** Places a draft of `session`'s running job; answers its Draft thing id. */
+		put: method(
+			obj({ session: str(), kind: str({ max: 40 }), title: str({ max: 200 }), content: str({ max: 8000 }) }),
+			obj({ outbox: str() }),
+		),
+	},
 });

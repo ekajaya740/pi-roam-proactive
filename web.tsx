@@ -5,6 +5,7 @@ import type { ThingListRow } from "@earendil-works/pi-roam/v1";
 import { defineFacet, type IdOf, type ThingId, Translations, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	BoltIcon,
+	DescriptionIcon,
 	ErrorLine,
 	PolicyIcon,
 	requestForm,
@@ -22,6 +23,8 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
 import {
+	DraftKind,
+	DraftView,
 	type JobHistory,
 	JobKind,
 	JobView,
@@ -101,6 +104,19 @@ export default defineFacet((_host, self) => {
 				area: "main",
 				component: TriggerScreen,
 				read: ["source", "brief", "everyMinutes", "enabled"],
+			},
+		],
+	});
+	thingPage(self, DraftKind, {
+		title: messages.message("draftTitle"),
+		icon: DescriptionIcon,
+		views: [
+			{
+				id: DraftView,
+				title: messages.message("draftView"),
+				area: "main",
+				component: DraftScreen,
+				read: ["job", "plane", "run", "kind", "title", "content", "status", "createdAt", "decidedAt", "decidedBy"],
 			},
 		],
 	});
@@ -551,6 +567,25 @@ function JobScreen({
 								))}
 							</>
 						)}
+						{history.drafts.length > 0 && (
+							<>
+								<Text>{t("drafts")}</Text>
+								{history.drafts.map((draft) => (
+									<ButtonLink
+										key={draft.draft}
+										hierarchy="tertiary"
+										data-job-draft
+										href={links.href({
+											kind: "thing",
+											workspace: plane as unknown as WorkspaceId,
+											thing: draft.draft as unknown as ThingId,
+										})}
+									>
+										{draft.title} — {draft.status}
+									</ButtonLink>
+								))}
+							</>
+						)}
 					</>
 				)}
 			</Stack>
@@ -643,6 +678,7 @@ function TriggerScreen({ held }: ThingViewProps<typeof TriggerKind, ["source", "
 function PlaneScreen({ workspace }: WorkspaceViewProps) {
 	const jobs = useThings(workspace, { kind: JobKind });
 	const triggers = useThings(workspace, { kind: TriggerKind });
+	const drafts = useThings(workspace, { kind: DraftKind });
 	const links = useLinks();
 	const { t } = useMessages(messages);
 	return (
@@ -689,6 +725,24 @@ function PlaneScreen({ workspace }: WorkspaceViewProps) {
 			) : (
 				<Text>{t("noTriggers")}</Text>
 			)}
+			<Text>{t("drafts")}</Text>
+			{drafts.kind === "loading" ? (
+				<Text>{t("loading")}</Text>
+			) : drafts.kind === "failed" ? (
+				<ErrorLine text={drafts.error} />
+			) : drafts.kind === "ready" ? (
+				drafts.rows.length === 0 ? (
+					<Text>{t("noDrafts")}</Text>
+				) : (
+					<Stack gap="xSmall">
+						{drafts.rows.map((row) => (
+							<DraftSummaryRow key={row.thing} workspace={workspace} row={row} />
+						))}
+					</Stack>
+				)
+			) : (
+				<Text>{t("noDrafts")}</Text>
+			)}
 		</Stack>
 	);
 }
@@ -711,6 +765,84 @@ function JobSummaryRow({ workspace, row }: { readonly workspace: WorkspaceId; re
 					{data.optIn ? " · opt-in" : ""}
 				</Text>
 			)}
+		</Stack>
+	);
+}
+
+type DraftId = IdOf<typeof DraftKind>;
+
+/** One draft of the plane's overview: its name as a link, then its kind and status. */
+function DraftSummaryRow({ workspace, row }: { readonly workspace: WorkspaceId; readonly row: ThingListRow }) {
+	const hold = useThing(DraftKind, workspace, row.thing as DraftId, ["kind", "status"]);
+	const links = useLinks();
+	const data = hold.kind === "ready" ? hold.held.data : undefined;
+	return (
+		<Stack direction="row" gap="small">
+			<ButtonLink hierarchy="tertiary" href={links.href({ kind: "thing", workspace, thing: row.thing })}>
+				{row.name}
+			</ButtonLink>
+			{data !== undefined && (
+				<Text>
+					{data.kind} · {data.status}
+				</Text>
+			)}
+		</Stack>
+	);
+}
+
+/** A draft in the outbox: its content, and Release or Discard while it is pending. */
+function DraftScreen({
+	held,
+}: ThingViewProps<
+	typeof DraftKind,
+	["job", "plane", "run", "kind", "title", "content", "status", "createdAt", "decidedAt", "decidedBy"]
+>) {
+	const { job, plane, kind, title, content, status } = held.data;
+	const write = held.can.write;
+	const action = useAction(held);
+	const links = useLinks();
+	const { t } = useMessages(messages);
+	return (
+		<Stack gap="small">
+			<Text>
+				{t("status")}: {status}
+			</Text>
+			<Text>
+				{t("draftKind")}: {kind}
+			</Text>
+			<Text>{title}</Text>
+			<pre data-draft-content>{content}</pre>
+			{job !== "" && (
+				<ButtonLink
+					hierarchy="tertiary"
+					href={links.href({
+						kind: "thing",
+						workspace: plane as unknown as WorkspaceId,
+						thing: job as unknown as ThingId,
+					})}
+				>
+					{t("draftJob")}
+				</ButtonLink>
+			)}
+			{write !== undefined && status === "pending" && (
+				<>
+					<Button
+						data-draft-release
+						pending={action.pending}
+						onClick={() => action.run((ctx) => write.releaseDraft(ctx))}
+					>
+						{t("release")}
+					</Button>
+					<Button
+						data-draft-discard
+						pending={action.pending}
+						onClick={() => action.run((ctx) => write.discardDraft(ctx))}
+					>
+						{t("discard")}
+					</Button>
+				</>
+			)}
+			<ErrorLine text={action.error} />
 		</Stack>
 	);
 }

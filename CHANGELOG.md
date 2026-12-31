@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.13.0] - 2026-12-31
+
+### Added — outbox drafts and release
+
+- `draft` kind (`ekajaya.proactive.draft`): a draft in the outbox living in the plane — `job`, `plane`, `run`, `kind`,
+  `title`, `content`, `status` (pending, released, discarded), `createdAt`, `decidedAt`, `decidedBy`. Release and
+  Discard for an Editor; Read gives the fields. State in the keyed document `draft-state` (`KernelStore.drafts`,
+  `saveDraft`, `retireDraft`, `listDrafts`).
+- `OutboxSink` (remote `ekajaya.proactive.outbox-sink`, worker/server only): `put({ session, kind, title, content })`
+  resolves the session's running job and run, makes the Draft thing in the job's plane and answers its id.
+- Worker `draft` tool: in a job session (agents holding the Job of that session) the agents get
+  `ekajaya__proactive__job__draft({ kind, title, content })` to place a draft in the outbox instead of doing it.
+- `releaseDraft` sends a follow-up input to the job's session ("A person released your draft …: carry it out now");
+  `discardDraft` ends the draft. Only a pending draft can be released or discarded.
+- Draft page with content, job link, and Release / Discard; the plane overview lists drafts (kind · status); the
+  job's history lists its drafts.
+
 ## [0.12.0] - 2026-12-31
 
 ### Added — the surfaces (Phase 6)

@@ -15,9 +15,11 @@ import {
 	str,
 } from "@earendil-works/pi-roam/v1";
 import {
+	DEFAULT_DRAFT,
 	DEFAULT_JOB,
 	DEFAULT_POLICY,
 	DEFAULT_TRIGGER,
+	DraftState,
 	JobState,
 	JobStatus,
 	PolicyState,
@@ -74,6 +76,16 @@ export const TriggerDoc = proactivePlugin.document("trigger-state", {
 		plane: "",
 		lastFiredAt: 0,
 	}),
+	checkpointWhen: () => true,
+});
+
+/** One draft in the outbox, by its Draft thing's id. */
+export const DraftDoc = proactivePlugin.document("draft-state", {
+	schema: DraftState,
+	version: 1,
+	keyed: true,
+	persist: true,
+	initial: () => ({ ...DEFAULT_DRAFT }),
 	checkpointWhen: () => true,
 });
 
@@ -347,6 +359,7 @@ const Costs = proactivePlugin.table("costs", {
 const PolicyEntry = obj({ policy: str(), state: PolicyState });
 const JobEntry = obj({ job: str(), state: JobState });
 const TriggerEntry = obj({ trigger: str(), state: TriggerState });
+const DraftEntry = obj({ draft: str(), state: DraftState });
 
 /** The kernel's store: the three state documents (keyed by thing id), their saves and lists, and the ledger tables. */
 export const KernelStore = proactivePlugin.local("kernel", {
@@ -356,6 +369,13 @@ export const KernelStore = proactivePlugin.local("kernel", {
 		policies: keyed(PolicyState),
 		jobs: keyed(JobState),
 		triggers: keyed(TriggerState),
+		drafts: keyed(DraftState),
+		/** Writes draft `draft`'s state whole. */
+		saveDraft: method(obj({ draft: str(), state: DraftState })),
+		/** Forgets draft `draft`. Safe to repeat. */
+		retireDraft: method(obj({ draft: str() })),
+		/** Every draft, for the server's scans and the job's history. */
+		listDrafts: method(obj({}), arr(DraftEntry)),
 		/** Writes policy thing `policy`'s state whole (the document is made if it never was). */
 		savePolicy: method(obj({ policy: str(), state: PolicyState })),
 		/** Writes job `job`'s state whole. */
@@ -419,6 +439,7 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 		const policies = self.document(PolicyDoc);
 		const jobs = self.document(JobDoc);
 		const triggers = self.document(TriggerDoc);
+		const drafts = self.document(DraftDoc);
 		const events = self.table(Events);
 		const signals = self.table(Signals);
 		const runs = self.table(Runs);
@@ -431,6 +452,7 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 			policies,
 			jobs,
 			triggers,
+			drafts,
 			savePolicy: ({ policy, state }, ctx) =>
 				policies.change(
 					policy,
@@ -482,6 +504,36 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 					},
 					ctx,
 				),
+			saveDraft: ({ draft, state }, ctx) =>
+				drafts.change(
+					draft,
+					(d) => {
+						d.job = state.job;
+						d.plane = state.plane;
+						d.run = state.run;
+						d.kind = state.kind;
+						d.title = state.title;
+						d.content = state.content;
+						d.status = state.status;
+						d.createdAt = state.createdAt;
+						d.decidedAt = state.decidedAt;
+						d.decidedBy = state.decidedBy;
+						return null;
+					},
+					ctx,
+				),
+			retireDraft: async ({ draft }, ctx) => {
+				await drafts.retire(draft, ctx);
+				return null;
+			},
+			listDrafts: async (_args, ctx) => {
+				const rows: Static<typeof DraftEntry>[] = [];
+				for await (const draft of drafts.keys(ctx)) {
+					const state = await drafts.get(draft, ctx);
+					if (state !== undefined) rows.push({ draft, state });
+				}
+				return rows;
+			},
 			saveTrigger: ({ trigger, state }, ctx) =>
 				triggers.change(
 					trigger,

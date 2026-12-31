@@ -1,26 +1,97 @@
 // The plugin's server facet: the kernel — the plane workspace kind, whose make brings its fixed Policy thing, and the
 // Policy, Job and Trigger kinds over the keyed state documents in `store.ts`; the trigger timer and webhook
 // (`triggers.ts`), which only put deduped Events in the inbox; and the board feed of jobs (`board.ts`).
-import { defineFacet, invalid, until } from "@earendil-works/pi-roam/v1";
-import { serveRequestTypes, thingServer, workspaceServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	type Admission,
+	type Admit,
+	allow,
+	type Ctx,
+	constant,
+	defineFacet,
+	deny,
+	invalid,
+	type PiRoamPrincipal,
+	type SessionId,
+	until,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import {
+	makeThing,
+	ServerRuntime,
+	serveRequestTypes,
+	Things,
+	thingServer,
+	workspaceServer,
+} from "@earendil-works/pi-roam/v1/server";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { serveBoard } from "./board.ts";
 import {
+	DEFAULT_DRAFT,
 	DEFAULT_JOB,
 	DEFAULT_POLICY,
 	DEFAULT_TRIGGER,
+	DraftKind,
 	JobKind,
+	OutboxSink,
 	Plane,
 	PolicyKind,
 	ToolApproval,
 	TriggerKind,
 } from "./contract.ts";
 import { serveDispatch } from "./dispatch.ts";
+import { proactivePlugin } from "./plugin.ts";
 import { KernelStore, serveKernel } from "./store.ts";
 import { serveTriage } from "./triage.ts";
 import { serveHook, serveTriggerTimer } from "./triggers.ts";
 
 export default defineFacet((host, self) => {
 	serveRequestTypes(self, [ToolApproval]);
+	// The outbox sink: a job session's `draft` tool places a Draft thing in the job's plane (worker or server only).
+	host.serve(
+		OutboxSink,
+		(_params, _principal, _admitted, sink) => {
+			const runtime = sink.registry(ServerRuntime);
+			return {
+				put: (args, ctx) =>
+					runtime.value.host.root(async (root) => {
+						const store = await root.get(KernelStore, {});
+						const jobs = await store.listJobs({}, root);
+						const job = jobs.find((row) => row.state.session === args.session && row.state.status === "running");
+						if (job === undefined) throw invalid("args", "no running job in this session");
+						const runs = await store.runs({}, root);
+						const run = runs
+							.filter((row) => row.job === job.job && row.status === "running")
+							.sort((a, b) => b.startedAt - a.startedAt)[0];
+						const things = await root.get(Things, {});
+						const title = args.title.trim() === "" ? "Draft" : args.title.trim().slice(0, 80);
+						const { thing } = await makeThing(
+							things,
+							DraftKind,
+							{ workspace: job.state.plane as unknown as WorkspaceId, name: title, input: {}, by: SINK_BY },
+							root,
+						);
+						await store.saveDraft(
+							{
+								draft: thing,
+								state: {
+									...DEFAULT_DRAFT,
+									job: job.job,
+									plane: job.state.plane,
+									run: run?.run ?? "",
+									kind: args.kind.trim().slice(0, 40),
+									title: args.title.trim().slice(0, 200),
+									content: args.content.slice(0, 8000),
+									createdAt: Date.now(),
+								},
+							},
+							root,
+						);
+						return { outbox: thing };
+					}, ctx),
+			};
+		},
+		{ admit: sinkAdmit },
+	);
 	serveKernel(host);
 	serveBoard(host);
 	serveTriggerTimer(host);
@@ -180,11 +251,12 @@ export default defineFacet((host, self) => {
 					return null;
 				},
 				history: async (_args, ctx) => {
-					const [runs, receipts, costs, memories] = await Promise.all([
+					const [runs, receipts, costs, memories, drafts] = await Promise.all([
 						store.runs({}, ctx),
 						store.receipts({}, ctx),
 						store.costs({}, ctx),
 						store.memories({}, ctx),
+						store.listDrafts({}, ctx),
 					]);
 					return {
 						runs: runs
@@ -221,8 +293,92 @@ export default defineFacet((host, self) => {
 							.filter((row) => row.job === thing)
 							.sort((a, b) => a.at - b.at)
 							.map((row) => ({ memory: row.memory, name: row.name, at: row.at })),
+						drafts: drafts
+							.filter((row) => row.state.job === thing)
+							.sort((a, b) => a.state.createdAt - b.state.createdAt)
+							.map((row) => ({
+								draft: row.draft,
+								kind: row.state.kind,
+								title: row.state.title,
+								status: row.state.status,
+								at: row.state.createdAt,
+							})),
 					};
 				},
+			};
+		},
+	});
+
+	// A draft in the outbox: made by a job session's `draft` tool through the sink; Release or Discard for an Editor.
+	thingServer(host, DraftKind, {
+		making: async ({ thing }, ctx) => {
+			await (await ctx.get(KernelStore, {})).saveDraft({ draft: thing, state: { ...DEFAULT_DRAFT } }, ctx);
+		},
+		deleted: async (thing, ctx) => {
+			await (await ctx.get(KernelStore, {})).retireDraft({ draft: thing }, ctx);
+		},
+		implement: ({ thing, self }) => {
+			const runtime = self.registry(ServerRuntime);
+			const store = self.get(KernelStore, {});
+			const record = store.drafts.at(thing);
+			const job = self.derive([record], ([state]) => state.job);
+			const plane = self.derive([record], ([state]) => state.plane);
+			const run = self.derive([record], ([state]) => state.run);
+			const kind = self.derive([record], ([state]) => state.kind);
+			const title = self.derive([record], ([state]) => state.title);
+			const content = self.derive([record], ([state]) => state.content);
+			const status = self.derive([record], ([state]) => state.status);
+			const createdAt = self.derive([record], ([state]) => state.createdAt);
+			const decidedAt = self.derive([record], ([state]) => state.decidedAt);
+			const decidedBy = self.derive([record], ([state]) => state.decidedBy);
+			const decide = async (next: "released" | "discarded", ctx: Ctx<PiRoamPrincipal>): Promise<null> => {
+				const now = await until(record, () => true, ctx);
+				if (now.status !== "pending") throw invalid("args", `only a pending draft can be ${next}`);
+				if (next === "released") {
+					const jobs = await store.listJobs({}, ctx);
+					const target = jobs.find((row) => row.job === now.job);
+					const session = target?.state.session ?? "";
+					if (session === "") throw invalid("args", "the draft's job has no session to carry it out");
+					await runtime.value.host.root(async (root) => {
+						await (await root.get(SessionControl, { session: session as unknown as SessionId })).send(
+							{
+								text: `A person released your draft "${now.title}" (${now.kind}):\n\n${now.content}\n\nCarry it out now.`,
+								author: { kind: "plugin", plugin: proactivePlugin.name, name: "Proactive" },
+								requestId: `release:${thing}`,
+								whenBusy: "followUp",
+							},
+							root,
+						);
+					}, ctx);
+				}
+				const principal = ctx.principal;
+				await store.saveDraft(
+					{
+						draft: thing,
+						state: {
+							...now,
+							status: next,
+							decidedAt: Date.now(),
+							decidedBy: principal?.kind === "person" ? principal.person : "",
+						},
+					},
+					ctx,
+				);
+				return null;
+			};
+			return {
+				job: () => job,
+				plane: () => plane,
+				run: () => run,
+				kind: () => kind,
+				title: () => title,
+				content: () => content,
+				status: () => status,
+				createdAt: () => createdAt,
+				decidedAt: () => decidedAt,
+				decidedBy: () => decidedBy,
+				releaseDraft: (ctx) => decide("released", ctx),
+				discardDraft: (ctx) => decide("discarded", ctx),
 			};
 		},
 	});
@@ -275,3 +431,11 @@ export default defineFacet((host, self) => {
 		},
 	});
 });
+
+const SINK_OK: Admission<Record<string, never>> = allow({});
+const SINK_NO: Admission<never> = deny("ekajaya.proactive: the outbox sink takes a session's worker only");
+const sinkAdmit: Admit<typeof OutboxSink, PiRoamPrincipal> = (_params, principal) =>
+	constant(principal.kind === "worker" || principal.kind === "server" ? SINK_OK : SINK_NO);
+
+/** Who the outbox sink's makes are by: the plugin. */
+const SINK_BY = { kind: "plugin", plugin: proactivePlugin.name } as const;

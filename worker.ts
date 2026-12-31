@@ -9,9 +9,11 @@ import {
 	contribute,
 	defineFacet,
 	type JsonValue,
+	obj,
 	type RequestId,
 	type SessionId,
 	SessionRequestWrites,
+	str,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -24,9 +26,9 @@ import {
 	WorkerRuntime,
 	withRequestInvocation,
 } from "@earendil-works/pi-roam/v1/worker";
-import { againAll, againWhen, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import { againAll, againWhen, answered, defineTool, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { clampApprovalMinutes, judgeApprovalWait } from "./approval-wait.ts";
-import { JobKind, type Risk, ToolApproval } from "./contract.ts";
+import { JobKind, OutboxSink, type Risk, ToolApproval } from "./contract.ts";
 import { classOfTool, targetOf, withinMandate } from "./gate.ts";
 import { proactivePlugin } from "./plugin.ts";
 
@@ -60,6 +62,7 @@ export default defineFacet((host) => {
 						approvalMinutes: job.approvalMinutes.value,
 					}),
 				],
+				tools: [draftTool(session)],
 				again: againAll(
 					againWhen([job.risk], (risk) => risk),
 					againWhen([job.status], (status) => status),
@@ -167,4 +170,23 @@ async function withdraw(session: SessionId, request: RequestId, context: Context
 function firstLine(text: string, max: number): string {
 	const line = text.trim().split("\n")[0]?.trim() ?? "";
 	return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/** What a job session's agents get to put something in the outbox instead of doing it themselves. */
+function draftTool(session: SessionId) {
+	return defineTool({
+		name: "draft",
+		description:
+			"Places a draft in the outbox for a person to release instead of doing it yourself — a message, a hold, a note, a change. " +
+			"kind: one word (message, hold, note, ...); title: one line; content: the exact text to carry out. Answers `{ outbox }`, the draft's id.",
+		parameters: obj({ kind: str({ max: 40 }), title: str({ max: 200 }), content: str({ max: 8000 }) }),
+		structuredOutputSchema: obj({ outbox: str() }),
+		execute: async ({ kind, title, content }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const sink = await ctx.get(OutboxSink, {});
+					return await sink.put({ session, kind, title, content }, ctx);
+				}, context),
+			),
+	});
 }

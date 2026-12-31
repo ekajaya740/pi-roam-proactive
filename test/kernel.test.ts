@@ -7,7 +7,16 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type ThingKind, until } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { DEFAULT_JOB, DEFAULT_POLICY, DEFAULT_TRIGGER, JobKind, Plane, PolicyKind, TriggerKind } from "../contract.ts";
+import {
+	DEFAULT_DRAFT,
+	DEFAULT_JOB,
+	DEFAULT_POLICY,
+	DEFAULT_TRIGGER,
+	JobKind,
+	Plane,
+	PolicyKind,
+	TriggerKind,
+} from "../contract.ts";
 import { proactivePlugin } from "../plugin.ts";
 import pluginServer from "../server.ts";
 import { JobDoc, KernelStore, PolicyDoc, TriggerDoc } from "../store.ts";
@@ -329,6 +338,21 @@ it("gives a job's history: its runs, receipts, costs and memory notes, oldest fi
 				ctx,
 			);
 			await store.putMemory({ memory: "m-1", job, plane: k.pi, name: "Memory — History job", at: 20 }, ctx);
+			await store.saveDraft(
+				{
+					draft: "d-1",
+					state: {
+						...DEFAULT_DRAFT,
+						job,
+						plane: k.pi,
+						kind: "note",
+						title: "A draft",
+						content: "hello",
+						createdAt: 30,
+					},
+				},
+				ctx,
+			);
 		}, context);
 		await k.holding(ann, k.pi, job, async (ref, ctx) => {
 			const history = await ref.history!({}, ctx);
@@ -339,6 +363,9 @@ it("gives a job's history: its runs, receipts, costs and memory notes, oldest fi
 			assert.equal(history.receipts[0]?.outcome, "done");
 			assert.equal(history.costs[0]?.cents, 3);
 			assert.equal(history.memories[0]?.name, "Memory — History job");
+			assert.equal(history.drafts.length, 1);
+			assert.equal(history.drafts[0]?.title, "A draft");
+			assert.equal(history.drafts[0]?.status, "pending");
 		});
 	});
 });
