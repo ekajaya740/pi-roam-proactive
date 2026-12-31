@@ -25,6 +25,7 @@ import {
 	withRequestInvocation,
 } from "@earendil-works/pi-roam/v1/worker";
 import { againAll, againWhen, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import { clampApprovalMinutes, judgeApprovalWait } from "./approval-wait.ts";
 import { JobKind, type Risk, ToolApproval } from "./contract.ts";
 import { classOfTool, targetOf, withinMandate } from "./gate.ts";
 import { proactivePlugin } from "./plugin.ts";
@@ -38,8 +39,8 @@ const ASKED = proactivePlugin.id("asked");
 /** Why the request is raised, as its card and the Inbox show it. */
 const WHY = "The job wants an action beyond its mandate risk; it waits for a person's yes.";
 
-/** The job as the gate sees it: its objective and its mandate's risk class. */
-type GateJob = { readonly objective: string; readonly risk: Risk };
+/** The job as the gate sees it: its objective, its mandate's risk class and its approval wait. */
+type GateJob = { readonly objective: string; readonly risk: Risk; readonly approvalMinutes: number };
 
 export default defineFacet((host) => {
 	contribute(host, proactivePlugin.id("gate"), (self) => {
@@ -52,11 +53,18 @@ export default defineFacet((host) => {
 			const job = readable.find((read) => read.session.value === session);
 			if (job === undefined) return {};
 			return {
-				hooks: [gate(session, { objective: job.objective.value, risk: job.risk.value })],
+				hooks: [
+					gate(session, {
+						objective: job.objective.value,
+						risk: job.risk.value,
+						approvalMinutes: job.approvalMinutes.value,
+					}),
+				],
 				again: againAll(
 					againWhen([job.risk], (risk) => risk),
 					againWhen([job.status], (status) => status),
 					againWhen([job.session], (sessionValue) => sessionValue),
+					againWhen([job.approvalMinutes], (minutes) => minutes),
 				),
 			};
 		});
@@ -83,6 +91,24 @@ function gate(session: SessionId, job: GateJob) {
 			}
 			const settled = asked === undefined ? undefined : await api.readSignal(RequestSettled, asked.request, context);
 			if (settled?.kind === "value") return approved(settled.value) ? undefined : { block: refusal(settled.value) };
+			if (settled?.kind === "expired" && asked !== undefined) {
+				// The deadline this gate gave the request came first: the question goes, and the call is refused.
+				await withdraw(session, asked.request, context);
+				return { block: "Nobody approved this action in time." };
+			}
+			// The wait: the job's approvalMinutes, or the minutes a decision model judges when first asked.
+			const waitMinutes =
+				asked === undefined
+					? (
+							await judgeApprovalWait({
+								job: job.objective.slice(0, 200),
+								tool: call.name.slice(0, 200),
+								action,
+								target: target.slice(0, 2000),
+								fallbackMinutes: job.approvalMinutes,
+							})
+						).minutes
+					: clampApprovalMinutes(job.approvalMinutes);
 			const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
 			const input = {
 				job: firstLine(job.objective, 120),
@@ -95,13 +121,17 @@ function gate(session: SessionId, job: GateJob) {
 				receipt = await raiseAsAgents(ToolApproval, { input, why: WHY }, withRequestInvocation(gated, context));
 			} catch (error) {
 				if (asked === undefined) throw error;
-				return { sleep: { signals: [RequestSettled.key(asked.request)] } };
+				return {
+					sleep: { signals: [RequestSettled.key(asked.request)], until: Date.now() + waitMinutes * 60_000 },
+				};
 			}
 			if (asked === undefined) await api.memo<Asked>(ASKED, { request: receipt.request, signature }, context);
 			if (receipt.status !== "open" && receipt.status !== "resolved") {
 				return { block: refusal({ status: receipt.status }) };
 			}
-			return { sleep: { signals: [RequestSettled.key(receipt.request)] } };
+			return {
+				sleep: { signals: [RequestSettled.key(receipt.request)], until: Date.now() + waitMinutes * 60_000 },
+			};
 		},
 	});
 }

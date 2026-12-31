@@ -201,6 +201,7 @@ async function seed(k: KindServer<typeof JobKind>) {
 					dailyCents: 200,
 					throttlePercent: 80,
 					tokensPerJob: 5000,
+					approvalMinutes: 30,
 				},
 			},
 			ctx,
@@ -255,6 +256,7 @@ it("triage writes signals and draft jobs in observe mode, and never judges an ev
 			assert.equal(job.state.optIn, false);
 			assert.equal(job.state.trigger, trigger);
 			assert.equal(job.state.tokenBudget, 5000);
+			assert.equal(job.state.approvalMinutes, 30);
 			assert.equal(job.state.objective, "watch for news");
 			const accepted = signals.find((signal) => signal.decision === "accept")!;
 			assert.equal(accepted.job, job.job);

@@ -50,6 +50,12 @@ export const PlaneMode = oneOf("observe", "auto");
 /** A plane's mode (`PLANE_MODES`). */
 export type PlaneMode = Static<typeof PlaneMode>;
 
+/** How long an unanswered approval waits before it expires as a no, unless the job or a decision model says otherwise. */
+export const DEFAULT_APPROVAL_MINUTES = 15;
+
+/** The longest an approval waits, in minutes (24 hours: the request type's ceiling). */
+export const MAX_APPROVAL_MINUTES = 24 * 60;
+
 /** A plane's policy (`ekajaya.proactive.policy`): its goals, mode and budget. One fixed thing in each plane. */
 const policyFields = {
 	/** The plane workspace the policy belongs to (set at its make). */
@@ -68,6 +74,8 @@ const policyFields = {
 	dailyCents: int(),
 	/** At this percent of a daily cap, only explicit and goal-matched jobs run. */
 	throttlePercent: int(),
+	/** Minutes an unanswered approval waits before it expires as a no (a new job takes it as its default). */
+	approvalMinutes: int(),
 };
 
 /** A plane's policy state. */
@@ -85,6 +93,7 @@ export const DEFAULT_POLICY: PolicyState = {
 	tokensPerJob: 30_000,
 	dailyCents: 200,
 	throttlePercent: 80,
+	approvalMinutes: DEFAULT_APPROVAL_MINUTES,
 };
 
 /** A policy's one view (`ekajaya.proactive.policy`). */
@@ -99,6 +108,7 @@ export const PolicyConfig = obj({
 	tokensPerJob: opt(int()),
 	dailyCents: opt(int()),
 	throttlePercent: opt(int()),
+	approvalMinutes: opt(int()),
 });
 
 /** A plane's policy: Configure for an Editor; Read gives the fields. */
@@ -121,6 +131,7 @@ export const PolicyKind = proactivePlugin.thing("policy", {
 				"tokensPerJob",
 				"dailyCents",
 				"throttlePercent",
+				"approvalMinutes",
 			],
 			atLeast: viewer,
 		},
@@ -165,6 +176,8 @@ const jobFields = {
 	minuteBudget: int(),
 	/** Round budget of the job's run. */
 	roundBudget: int(),
+	/** Minutes an unanswered approval for this job waits before it expires as a no. */
+	approvalMinutes: int(),
 	/** The trigger that produced it ("" when made by hand). */
 	trigger: str(),
 	/** The signal that produced it ("" when made by hand). */
@@ -191,6 +204,7 @@ export const DEFAULT_JOB: JobState = {
 	tokenBudget: 30_000,
 	minuteBudget: 30,
 	roundBudget: 10,
+	approvalMinutes: DEFAULT_APPROVAL_MINUTES,
 	trigger: "",
 	signal: "",
 	session: "",
@@ -209,6 +223,7 @@ export const JobConfig = obj({
 	tokenBudget: opt(int()),
 	minuteBudget: opt(int()),
 	roundBudget: opt(int()),
+	approvalMinutes: opt(int()),
 	optIn: opt(bool()),
 });
 
@@ -240,6 +255,7 @@ export const JobKind = proactivePlugin.thing("job", {
 				"tokenBudget",
 				"minuteBudget",
 				"roundBudget",
+				"approvalMinutes",
 				"trigger",
 				"signal",
 				"session",
@@ -331,9 +347,10 @@ export const TriggerKind = proactivePlugin.thing("trigger", {
 
 /**
  * A tool call beyond the job's mandate risk: a person (Participant or above in the session) says yes or no on its
- * card under the parked call or in the Inbox; the first answer settles it, and one unanswered for 15 minutes expires
- * as a no. Raised by the gate on the session's worker (`worker.ts`) from the call it parks; `notice: false`, so the
- * answer wakes the parked call instead of starting a turn.
+ * card under the parked call or in the Inbox; the first answer settles it. Unanswered, it expires as a no after the
+ * wait the gate gives it (`job.approvalMinutes`, or the minutes a decision model judges for the call; at most 24
+ * hours, the type's ceiling here). Raised by the gate on the session's worker (`worker.ts`) from the call it parks;
+ * `notice: false`, so the answer wakes the parked call instead of starting a turn.
  */
 export const ToolApproval = proactivePlugin.request("approval", {
 	version: 1,
@@ -355,5 +372,5 @@ export const ToolApproval = proactivePlugin.request("approval", {
 	title: messages.message("approvalTitle"),
 	describe: ({ action, tool, target }) => `${action}: ${tool} — ${target}`,
 	waiting: "Waiting for a person to approve an action beyond the job's mandate",
-	lasts: 15 * 60 * 1000,
+	lasts: MAX_APPROVAL_MINUTES * 60 * 1000,
 });

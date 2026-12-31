@@ -57,6 +57,7 @@ export default defineFacet((host, self) => {
 			const tokensPerJob = self.derive([record], ([state]) => state.tokensPerJob);
 			const dailyCents = self.derive([record], ([state]) => state.dailyCents);
 			const throttlePercent = self.derive([record], ([state]) => state.throttlePercent);
+			const approvalMinutes = self.derive([record], ([state]) => state.approvalMinutes);
 			return {
 				plane: () => plane,
 				goals: () => goals,
@@ -66,6 +67,7 @@ export default defineFacet((host, self) => {
 				tokensPerJob: () => tokensPerJob,
 				dailyCents: () => dailyCents,
 				throttlePercent: () => throttlePercent,
+				approvalMinutes: () => approvalMinutes,
 				configure: async (patch, ctx) => {
 					const now = await until(record, () => true, ctx);
 					await store.savePolicy(
@@ -80,6 +82,7 @@ export default defineFacet((host, self) => {
 								tokensPerJob: patch.tokensPerJob ?? now.tokensPerJob,
 								dailyCents: patch.dailyCents ?? now.dailyCents,
 								throttlePercent: patch.throttlePercent ?? now.throttlePercent,
+								approvalMinutes: patch.approvalMinutes ?? now.approvalMinutes,
 							},
 						},
 						ctx,
@@ -115,6 +118,7 @@ export default defineFacet((host, self) => {
 			const tokenBudget = self.derive([record], ([state]) => state.tokenBudget);
 			const minuteBudget = self.derive([record], ([state]) => state.minuteBudget);
 			const roundBudget = self.derive([record], ([state]) => state.roundBudget);
+			const approvalMinutes = self.derive([record], ([state]) => state.approvalMinutes);
 			const trigger = self.derive([record], ([state]) => state.trigger);
 			const signal = self.derive([record], ([state]) => state.signal);
 			const session = self.derive([record], ([state]) => state.session);
@@ -130,6 +134,7 @@ export default defineFacet((host, self) => {
 				tokenBudget: () => tokenBudget,
 				minuteBudget: () => minuteBudget,
 				roundBudget: () => roundBudget,
+				approvalMinutes: () => approvalMinutes,
 				trigger: () => trigger,
 				signal: () => signal,
 				session: () => session,
@@ -148,6 +153,7 @@ export default defineFacet((host, self) => {
 								tokenBudget: patch.tokenBudget ?? now.tokenBudget,
 								minuteBudget: patch.minuteBudget ?? now.minuteBudget,
 								roundBudget: patch.roundBudget ?? now.roundBudget,
+								approvalMinutes: patch.approvalMinutes ?? now.approvalMinutes,
 								optIn: patch.optIn ?? now.optIn,
 							},
 						},

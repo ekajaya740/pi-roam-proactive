@@ -33,7 +33,16 @@ export default defineFacet((_host, self) => {
 				title: messages.message("policyView"),
 				area: "main",
 				component: PolicyScreen,
-				read: ["goals", "mode", "dailyJobs", "dailyResearch", "tokensPerJob", "dailyCents", "throttlePercent"],
+				read: [
+					"goals",
+					"mode",
+					"dailyJobs",
+					"dailyResearch",
+					"tokensPerJob",
+					"dailyCents",
+					"throttlePercent",
+					"approvalMinutes",
+				],
 			},
 		],
 	});
@@ -57,6 +66,7 @@ export default defineFacet((_host, self) => {
 					"tokenBudget",
 					"minuteBudget",
 					"roundBudget",
+					"approvalMinutes",
 				],
 			},
 		],
@@ -83,9 +93,10 @@ function PolicyScreen({
 	held,
 }: ThingViewProps<
 	typeof PolicyKind,
-	["goals", "mode", "dailyJobs", "dailyResearch", "tokensPerJob", "dailyCents", "throttlePercent"]
+	["goals", "mode", "dailyJobs", "dailyResearch", "tokensPerJob", "dailyCents", "throttlePercent", "approvalMinutes"]
 >) {
-	const { goals, mode, dailyJobs, dailyResearch, tokensPerJob, dailyCents, throttlePercent } = held.data;
+	const { goals, mode, dailyJobs, dailyResearch, tokensPerJob, dailyCents, throttlePercent, approvalMinutes } =
+		held.data;
 	const write = held.can.write;
 	const action = useAction(held);
 	const { t } = useMessages(messages);
@@ -96,6 +107,7 @@ function PolicyScreen({
 	const [nextTokensPerJob, setNextTokensPerJob] = useState(String(tokensPerJob));
 	const [nextDailyCents, setNextDailyCents] = useState(String(dailyCents));
 	const [nextThrottlePercent, setNextThrottlePercent] = useState(String(throttlePercent));
+	const [nextApprovalMinutes, setNextApprovalMinutes] = useState(String(approvalMinutes));
 	return (
 		<Stack gap="small">
 			<label>
@@ -175,6 +187,17 @@ function PolicyScreen({
 					onChange={(event) => setNextThrottlePercent(event.target.value)}
 				/>
 			</label>
+			<label>
+				<Text>{t("approvalMinutes")}</Text>
+				<input
+					data-policy-approval-minutes
+					type="number"
+					min={1}
+					value={nextApprovalMinutes}
+					disabled={write === undefined}
+					onChange={(event) => setNextApprovalMinutes(event.target.value)}
+				/>
+			</label>
 			{write !== undefined && (
 				<Button
 					data-policy-save
@@ -190,6 +213,7 @@ function PolicyScreen({
 									tokensPerJob: Number(nextTokensPerJob) || 0,
 									dailyCents: Number(nextDailyCents) || 0,
 									throttlePercent: Number(nextThrottlePercent) || 0,
+									approvalMinutes: Number(nextApprovalMinutes) || 15,
 								},
 								ctx,
 							),
@@ -209,9 +233,33 @@ function JobScreen({
 	held,
 }: ThingViewProps<
 	typeof JobKind,
-	["objective", "checks", "status", "optIn", "scope", "tools", "risk", "tokenBudget", "minuteBudget", "roundBudget"]
+	[
+		"objective",
+		"checks",
+		"status",
+		"optIn",
+		"scope",
+		"tools",
+		"risk",
+		"tokenBudget",
+		"minuteBudget",
+		"roundBudget",
+		"approvalMinutes",
+	]
 >) {
-	const { objective, checks, status, optIn, scope, tools, risk, tokenBudget, minuteBudget, roundBudget } = held.data;
+	const {
+		objective,
+		checks,
+		status,
+		optIn,
+		scope,
+		tools,
+		risk,
+		tokenBudget,
+		minuteBudget,
+		roundBudget,
+		approvalMinutes,
+	} = held.data;
 	const write = held.can.write;
 	const action = useAction(held);
 	const { t } = useMessages(messages);
@@ -223,6 +271,7 @@ function JobScreen({
 	const [nextTokenBudget, setNextTokenBudget] = useState(String(tokenBudget));
 	const [nextMinuteBudget, setNextMinuteBudget] = useState(String(minuteBudget));
 	const [nextRoundBudget, setNextRoundBudget] = useState(String(roundBudget));
+	const [nextApprovalMinutes, setNextApprovalMinutes] = useState(String(approvalMinutes));
 	const [nextOptIn, setNextOptIn] = useState(optIn);
 	return (
 		<Stack gap="small">
@@ -314,6 +363,17 @@ function JobScreen({
 				/>
 			</label>
 			<label>
+				<Text>{t("approvalMinutes")}</Text>
+				<input
+					data-job-approval-minutes
+					type="number"
+					min={1}
+					value={nextApprovalMinutes}
+					disabled={write === undefined}
+					onChange={(event) => setNextApprovalMinutes(event.target.value)}
+				/>
+			</label>
+			<label>
 				<input
 					data-job-opt-in
 					type="checkbox"
@@ -343,6 +403,7 @@ function JobScreen({
 										tokenBudget: Number(nextTokenBudget) || 0,
 										minuteBudget: Number(nextMinuteBudget) || 0,
 										roundBudget: Number(nextRoundBudget) || 0,
+										approvalMinutes: Number(nextApprovalMinutes) || 15,
 										optIn: nextOptIn,
 									},
 									ctx,

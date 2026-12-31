@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.0] - 2026-12-31
+
+### Changed — the approval wait is configurable and judged
+
+- `ToolApproval.lasts` is now the 24 h ceiling only; the wait is the gate's own deadline.
+- `policy.approvalMinutes` (default 15, on the Policy page) seeds `job.approvalMinutes` (default 15, editable on the
+  Job page): how long an unanswered approval waits before it expires as a no.
+- When the decider endpoint is set, a **wait judge** (`approval-wait` profile, `approval-wait.ts`) asks the decision
+  model how many minutes this call deserves (1–240, by urgency and perishability); a missing, failed or nonsense
+  reply falls back to the job's `approvalMinutes`.
+- The worker gate sleeps on `RequestSettled` with an `until` deadline; when the deadline comes first the gate
+  withdraws the request (it leaves the Inbox) and blocks the call as unapproved in time.
+- `policy` and `job` state documents move to version 3 (`approvalMinutes` added, older versions migrate with the
+  defaults); tests for the wait judge and the migrations.
+
 ## [0.8.0] - 2026-12-31
 
 ### Added — approvals and the risk gate (Phase 4)

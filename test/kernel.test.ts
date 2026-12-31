@@ -228,7 +228,7 @@ it("lists the things' state for the server's scans, and puts and reads the ledge
 	});
 });
 
-it("migrates a version 1 job or trigger document: plane and lastFiredAt are added", () => {
+it("migrates older job, policy and trigger documents: missing fields take the defaults", () => {
 	const oldJob = {
 		objective: "Send the report",
 		checks: "",
@@ -244,7 +244,9 @@ it("migrates a version 1 job or trigger document: plane and lastFiredAt are adde
 		signal: "",
 		session: "",
 	};
-	assert.deepEqual(JobDoc.migrate(oldJob, 1, context), { ...oldJob, plane: "" });
+	assert.deepEqual(JobDoc.migrate(oldJob, 1, context), { ...oldJob, plane: "", approvalMinutes: 15 });
+	const v2Job = { ...oldJob, plane: "p1" };
+	assert.deepEqual(JobDoc.migrate(v2Job, 2, context), { ...v2Job, approvalMinutes: 15 });
 	const oldPolicy = {
 		goals: "",
 		mode: "observe",
@@ -254,7 +256,13 @@ it("migrates a version 1 job or trigger document: plane and lastFiredAt are adde
 		dailyCents: 200,
 		throttlePercent: 80,
 	};
-	assert.deepEqual(PolicyDoc.migrate(oldPolicy, 1, context), { ...oldPolicy, plane: "" });
+	assert.deepEqual(PolicyDoc.migrate(oldPolicy, 1, context), {
+		...oldPolicy,
+		plane: "",
+		approvalMinutes: 15,
+	});
+	const v2Policy = { ...oldPolicy, plane: "p1" };
+	assert.deepEqual(PolicyDoc.migrate(v2Policy, 2, context), { ...v2Policy, approvalMinutes: 15 });
 	const oldTrigger = { source: "timer", brief: "", everyMinutes: 0, enabled: false };
 	assert.deepEqual(TriggerDoc.migrate(oldTrigger, 1, context), {
 		...oldTrigger,

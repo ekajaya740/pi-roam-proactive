@@ -37,6 +37,7 @@ export const messages = proactivePlugin.messages({
 		accept: "Accept",
 		reject: "Reject",
 		approvalTitle: "Approve a job action",
+		approvalMinutes: "Approval wait (minutes)",
 	},
 	de: {
 		tickRead: "Lesen",
@@ -73,5 +74,6 @@ export const messages = proactivePlugin.messages({
 		accept: "Annehmen",
 		reject: "Ablehnen",
 		approvalTitle: "Aktion eines Auftrags genehmigen",
+		approvalMinutes: "Genehmigungswartezeit (Minuten)",
 	},
 });

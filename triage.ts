@@ -266,6 +266,7 @@ async function makeJob(
 		optIn: accepted,
 		risk: judgment.risk ?? "read",
 		tokenBudget: policy.tokensPerJob,
+		approvalMinutes: policy.approvalMinutes,
 		trigger: event.trigger,
 		signal,
 	};

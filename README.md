@@ -11,11 +11,11 @@ units of work with a mandate, and a ledger records every decision, run, artifact
   Its make brings its fixed Policy thing.
 - `ekajaya.proactive.policy` — a plane's `plane` (its workspace), `goals`, `mode` (`observe`: judge and draft only;
   `auto`: per-job opt-in may run unattended) and budget (`dailyJobs` 50, `dailyResearch` 10, `tokensPerJob` 30000, `dailyCents` 200,
-  `throttlePercent` 80). Configure for an Editor.
+  `throttlePercent` 80, `approvalMinutes` 15). Configure for an Editor.
 - `ekajaya.proactive.job` — one authorized unit of work: `plane`, `objective`, `checks`, `status` (draft, accepted,
   running, waiting, done, failed, rejected), `optIn`, and its mandate `scope`, `tools`, `risk` (read, draft, write,
-  spend, delete) and `tokenBudget`/`minuteBudget`/`roundBudget`. Configure, Accept and Reject for an Editor; a new
-  job is a draft with a read-only mandate.
+  spend, delete), `tokenBudget`/`minuteBudget`/`roundBudget` and `approvalMinutes` (seeded from the policy's).
+  Configure, Accept and Reject for an Editor; a new job is a draft with a read-only mandate.
 - `ekajaya.proactive.trigger` — a `timer` or a `webhook` to wake from, with `brief`, `everyMinutes`, `enabled`,
   `plane` and `lastFiredAt`.
 - `KernelStore` (`store.ts`) — policy, job and trigger state as keyed documents by thing id (with lists for the
@@ -102,9 +102,15 @@ may take unattended. In a job's session, the plugin's worker facet watches the s
   remove / purge / ... names. A call within the mandate runs with no question.
 - **Above the mandate**, the call parks and a `ToolApproval` request (`ekajaya.proactive.approval`) is raised from it:
   a card under the call and in the Inbox, `{ job, tool, action, target }`, answered yes or no by a person
-  (Participant or above in the session). A yes runs the call; no, a decline, a close or **15 minutes unanswered
-  (expired = no)** blocks it. The settlement wakes the parked call (`notice: false`). If the mandate changes so the
-  call is allowed while it waits, the question is withdrawn (`SessionRequestWrites.withdraw`).
+  (Participant or above in the session). A yes runs the call; no, a decline or a close blocks it. The settlement wakes
+  the parked call (`notice: false`). If the mandate changes so the call is allowed while it waits, the question is
+  withdrawn (`SessionRequestWrites.withdraw`).
+- **The wait is not a constant.** The gate sleeps with an `until` deadline: the job's `approvalMinutes` (seeded from
+  the plane policy's `approvalMinutes`, 15 by default, both editable on their pages), or — when the decider endpoint
+  is configured — the minutes a **decision model judges** for this call (`approval-wait` profile, 1–240, by urgency
+  and perishability, falling back to the job's minutes if the call fails). Unanswered when the deadline comes, the
+  gate withdraws the request (it leaves the Inbox) and blocks the call as not approved in time. The request type's
+  `lasts` (24 h) is only the ceiling a dead worker's request would expire at.
 - **Per-job opt-in**: `optIn` is set only when triage auto-accepted a job in `auto` mode; `observe`-mode jobs wait
   for a human's Accept, and its risk can be changed on the job page before accepting. A new job starts at `risk:
   read` unless the decider proposed another class, so the rules decider's jobs ask before any write.
