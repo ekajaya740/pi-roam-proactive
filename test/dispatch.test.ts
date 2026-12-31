@@ -1,0 +1,203 @@
+// The dispatch loop against the store with a fake runner and session opener: an accepted job gets a session and an
+// objective and records its Run row; a running job follows the engine (done closes it, a pause fails it with the
+// reason); an open failure fails the job and records the failed run; a missing engine leaves the job accepted.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { type KindServer, kindServer } from "@earendil-works/pi-roam/v1/testing";
+import { DEFAULT_JOB, JobKind } from "../contract.ts";
+import { dispatchOnce, type SessionOpener } from "../dispatch.ts";
+import { proactivePlugin } from "../plugin.ts";
+import { persistentRunner, type Runner, RunnerUnavailable } from "../runner.ts";
+import pluginServer from "../server.ts";
+import { KernelStore } from "../store.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+async function withServer(fn: (k: KindServer<typeof JobKind>) => Promise<void>): Promise<void> {
+	const k = await kindServer({ name: proactivePlugin.name, root: ROOT, server: pluginServer }, JobKind, context);
+	try {
+		await fn(k);
+	} finally {
+		await k.close();
+	}
+}
+
+async function acceptJob(k: KindServer<typeof JobKind>, id: string, state: Partial<typeof DEFAULT_JOB>): Promise<void> {
+	await k.host.root(async (ctx) => {
+		const store = await ctx.get(KernelStore, {});
+		await store.saveJob({ job: id, state: { ...DEFAULT_JOB, plane: k.pi, status: "accepted", ...state } }, ctx);
+	}, context);
+}
+
+it("dispatches an accepted job: opens a session, opens the objective, records the run", async () => {
+	await withServer(async (k) => {
+		const job = await k.thingIn(k.pi, "Weekly report");
+		await acceptJob(k, job, {
+			objective: "Send the weekly report",
+			roundBudget: 4,
+			minuteBudget: 12,
+			risk: "draft",
+			optIn: true,
+		});
+		const opened: Parameters<Runner["open"]>[0][] = [];
+		const runner: Runner = {
+			async open(args) {
+				opened.push(args);
+				return { objective: "obj-1" };
+			},
+			async status() {
+				return { status: "running", round: 1, pauseReason: "", lastError: "", startedAt: 1, deadlineAt: 2 };
+			},
+			async stop() {},
+		};
+		const sessions: string[] = [];
+		const openSession: SessionOpener = async (_things, args) => {
+			sessions.push(`${args.plane}:${args.name}`);
+			return "session-1";
+		};
+		await dispatchOnce(k.host, context, runner, 1000, openSession);
+		assert.deepEqual(sessions, [`${k.pi}:Send the weekly report`]);
+		assert.deepEqual(opened, [
+			{
+				workspace: k.pi,
+				name: "Send the weekly report",
+				objective: "Send the weekly report",
+				session: "session-1",
+				maxRounds: 4,
+				maxMinutes: 12,
+				verify: "",
+				cwd: "",
+			},
+		]);
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const row = (await store.listJobs({}, ctx)).find((entry) => entry.job === job)!;
+			assert.equal(row.state.status, "running");
+			assert.equal(row.state.session, "session-1");
+			const runs = await store.runs({}, ctx);
+			assert.equal(runs.length, 1);
+			assert.equal(runs[0]?.status, "running");
+			assert.equal(runs[0]?.runner, "persistent");
+			assert.equal(runs[0]?.objective, "obj-1");
+			assert.equal(runs[0]?.session, "session-1");
+			assert.equal(runs[0]?.attempt, 1);
+			assert.equal(runs[0]?.startedAt, 1000);
+			assert.equal(runs[0]?.job, job);
+		}, context);
+	});
+});
+
+it("closes a running job when the engine reports done, and fails it on a pause with the reason", async () => {
+	await withServer(async (k) => {
+		const doneJob = await k.thingIn(k.pi, "Done job");
+		const failedJob = await k.thingIn(k.pi, "Failed job");
+		await acceptJob(k, doneJob, { objective: "Done" });
+		await acceptJob(k, failedJob, { objective: "Failed" });
+		const objectiveByText = new Map<string, string>();
+		const runner: Runner = {
+			async open(args) {
+				const id = `obj-${objectiveByText.size + 1}`;
+				objectiveByText.set(args.objective, id);
+				return { objective: id };
+			},
+			async status({ objective }) {
+				const text = [...objectiveByText].find(([, id]) => id === objective)?.[0];
+				if (text === "Done") {
+					return { status: "done", round: 3, pauseReason: "", lastError: "", startedAt: 1, deadlineAt: 2 };
+				}
+				return {
+					status: "paused",
+					round: 2,
+					pauseReason: "round-limit",
+					lastError: "",
+					startedAt: 1,
+					deadlineAt: 2,
+				};
+			},
+			async stop() {},
+		};
+		await dispatchOnce(k.host, context, runner, 1000, async () => "session-1");
+		await dispatchOnce(k.host, context, runner, 2000, async () => "session-1");
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const jobs = await store.listJobs({}, ctx);
+			const states = new Map(jobs.map((row) => [row.job, row.state.status]));
+			assert.equal(states.get(doneJob), "done");
+			assert.equal(states.get(failedJob), "failed");
+			const runs = await store.runs({}, ctx);
+			assert.equal(runs.length, 2);
+			const doneRun = runs.find((row) => row.job === doneJob)!;
+			assert.equal(doneRun.status, "done");
+			assert.equal(doneRun.endedAt, 2000);
+			const failedRun = runs.find((row) => row.job === failedJob)!;
+			assert.equal(failedRun.status, "failed");
+			assert.equal(failedRun.error, "round-limit");
+		}, context);
+	});
+});
+
+it("fails a job and records the failed run when opening fails; leaves it accepted when the engine is away", async () => {
+	await withServer(async (k) => {
+		const job = await k.thingIn(k.pi, "Bad job");
+		await acceptJob(k, job, { objective: "Bad" });
+		const failing: Runner = {
+			async open() {
+				throw new Error("boom");
+			},
+			async status() {
+				return { status: "running", round: 1, pauseReason: "", lastError: "", startedAt: 0, deadlineAt: 0 };
+			},
+			async stop() {},
+		};
+		await dispatchOnce(k.host, context, failing, 500, async () => "session-1");
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const row = (await store.listJobs({}, ctx)).find((entry) => entry.job === job)!;
+			assert.equal(row.state.status, "failed");
+			const runs = await store.runs({}, ctx);
+			assert.equal(runs.length, 1);
+			assert.equal(runs[0]?.status, "failed");
+			assert.equal(runs[0]?.error, "boom");
+		}, context);
+
+		const job2 = await k.thingIn(k.pi, "Waiting job");
+		await acceptJob(k, job2, { objective: "Waiting" });
+		const away: Runner = {
+			async open() {
+				throw new RunnerUnavailable("not here");
+			},
+			async status() {
+				throw new RunnerUnavailable("not here");
+			},
+			async stop() {},
+		};
+		await dispatchOnce(k.host, context, away, 600, async () => "session-2");
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const row = (await store.listJobs({}, ctx)).find((entry) => entry.job === job2)!;
+			assert.equal(row.state.status, "accepted");
+			assert.equal((await store.runs({}, ctx)).length, 1);
+		}, context);
+	});
+});
+
+it("the persistent runner reports RunnerUnavailable when the engine plugin is not loaded", async () => {
+	await withServer(async (k) => {
+		const runner = persistentRunner(k.host, context);
+		await assert.rejects(
+			runner.open({
+				workspace: k.pi,
+				name: "n",
+				objective: "o",
+				session: "s",
+				maxRounds: 1,
+				maxMinutes: 1,
+				verify: "",
+				cwd: "",
+			}),
+			RunnerUnavailable,
+		);
+	});
+});

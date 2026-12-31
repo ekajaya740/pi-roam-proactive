@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.0] - 2026-12-31
+
+### Added — dispatch to the Pi Roam runner (Phase 3)
+
+- Dispatch loop (`dispatch.ts`, every 10 s): an accepted job gets a session workspace in its plane (made by the plugin
+  source) and an objective opened through `ekajaya.persistent`'s server-only `PersistentControl` (contract imported
+  from npm, `ekajaya-persistent/contract`) on that session, with the job's rounds, minutes and objective. The job
+  becomes `running`, its `session` is filled, and a Run row records the attempt (`runner: "persistent"`, objective,
+  session, startedAt).
+- Polling: a running job follows the engine's `status` — `done` closes the job and its run; a pause or stop fails the
+  job with the engine's reason (`round-limit`, `time-limit`, `verify-failed`, `error`, `restarted`, `user`, ...).
+- An open failure fails the job and records the failed Run row with the error; a missing engine
+  (`RunnerUnavailable`) leaves the job accepted so the next tick retries.
+- Dependency: `ekajaya-persistent` pinned to its git commit; `PersistentControl` exported from its contract
+  (ekajaya.persistent 0.5.0: `open`, `status`, `stop`, server only).
+
 ## [0.6.0] - 2026-12-31
 
 ### Added — the judgment layer (Phase 2)

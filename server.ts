@@ -5,6 +5,7 @@ import { defineFacet, invalid, until } from "@earendil-works/pi-roam/v1";
 import { thingServer, workspaceServer } from "@earendil-works/pi-roam/v1/server";
 import { serveBoard } from "./board.ts";
 import { DEFAULT_JOB, DEFAULT_POLICY, DEFAULT_TRIGGER, JobKind, Plane, PolicyKind, TriggerKind } from "./contract.ts";
+import { serveDispatch } from "./dispatch.ts";
 import { KernelStore, serveKernel } from "./store.ts";
 import { serveTriage } from "./triage.ts";
 import { serveHook, serveTriggerTimer } from "./triggers.ts";
@@ -15,6 +16,7 @@ export default defineFacet((host) => {
 	serveTriggerTimer(host);
 	serveHook(host);
 	serveTriage(host);
+	serveDispatch(host);
 
 	// The plane: a workspace per plane; its make brings its fixed Policy thing, where its budgets, goals and mode live.
 	workspaceServer(host, Plane, {

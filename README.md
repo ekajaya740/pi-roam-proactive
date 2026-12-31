@@ -73,6 +73,23 @@ an event — only compact cards do:
   `dailyCents` counts the day's signal cents; `throttlePercent` is where `auto` stops queueing directly and returns
   to drafts. `dailyResearch` is not yet enforced (jobs have no research flag).
 
+## Dispatch to the runner (0.7.0)
+
+A server timer (`DISPATCH_TICK_MS` 10 s) starts accepted jobs on Pi Roam and follows them:
+
+- **Accepted job** → a session workspace in the job's plane (named from the objective, by the plugin source) → an
+  objective opened through `ekajaya.persistent`'s server-only `PersistentControl` (`open`) on that session with the
+  job's `roundBudget` / `minuteBudget` and objective → the job becomes `running` with its `session`, and a **Run** row
+  records the attempt (`runner: "persistent"`, objective, session, startedAt). `verify` and `cwd` are empty for now
+  (deterministic checks come in Phase 5).
+- **Running job** → the loop reads `PersistentControl.status`: engine `running` keeps the job running; `done` closes
+  the job and its run; a paused or stopped run (round limit, wall clock, verify-failed, error, restarted, user stop)
+  fails the job with the engine's reason in the run's `error`.
+- Opening failing (e.g. no session) fails the job and records the failed Run row with the error message. If
+  `ekajaya.persistent` is not installed, the job stays accepted and the next tick retries.
+- The engine's own board (`/x/ekajaya.persistent/board`) shows the objectives it opened; each lives in the job's
+  plane, so the plane lists the sessions and objectives the work came from.
+
 ## Board feed
 
 `GET /x/ekajaya.proactive/board` answers this plugin's jobs as a board feed (version 1), for `ekajaya.kanban` or any
@@ -83,7 +100,6 @@ contract is the JSON alone (see `board.ts`).
 
 ## Still to come
 
-- Phase 3 — dispatch to `ekajaya.persistent` as the run engine (one job session, bounded rounds, verification gate).
 - Phase 4–6 — approvals, risk gates and outbox; deterministic verification, receipts and memory; the pages.
 
 ## Develop
