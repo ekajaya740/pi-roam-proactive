@@ -760,6 +760,7 @@ function TriggerScreen({ held }: ThingViewProps<typeof TriggerKind, ["source", "
 
 /** The plane's overview: its jobs (with status and risk) and its triggers, each opening its page. */
 function PlaneScreen({ workspace }: WorkspaceViewProps) {
+	const policy = useThings(workspace, { kind: PolicyKind });
 	const jobs = useThings(workspace, { kind: JobKind });
 	const triggers = useThings(workspace, { kind: TriggerKind });
 	const drafts = useThings(workspace, { kind: DraftKind });
@@ -767,6 +768,22 @@ function PlaneScreen({ workspace }: WorkspaceViewProps) {
 	const { t } = useMessages(messages);
 	return (
 		<Stack gap="medium">
+			<Text>{t("policyTitle")}</Text>
+			{policy.kind === "ready" && policy.rows.length > 0 ? (
+				<Stack gap="xSmall">
+					{policy.rows.map((row) => (
+						<ButtonLink
+							key={row.thing}
+							hierarchy="tertiary"
+							href={links.href({ kind: "thing", workspace, thing: row.thing })}
+						>
+							{row.name}
+						</ButtonLink>
+					))}
+				</Stack>
+			) : (
+				<Text>{t("loading")}</Text>
+			)}
 			<Text>{t("jobs")}</Text>
 			{jobs.kind === "loading" ? (
 				<Text>{t("loading")}</Text>
