@@ -10,7 +10,7 @@ import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/
 import { DEFAULT_JOB, DEFAULT_POLICY, DEFAULT_TRIGGER, JobKind, Plane, PolicyKind, TriggerKind } from "../contract.ts";
 import { proactivePlugin } from "../plugin.ts";
 import pluginServer from "../server.ts";
-import { KernelStore } from "../store.ts";
+import { JobDoc, KernelStore, TriggerDoc } from "../store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const BY = { kind: "plugin", plugin: proactivePlugin.name } as const;
@@ -70,6 +70,7 @@ it("starts a job as a draft with the default mandate, configures it and accepts 
 			await until(ref.status!, (value) => value === "draft", within("the default status", ctx));
 			await until(ref.risk!, (value) => value === DEFAULT_JOB.risk, within("the default risk", ctx));
 			await until(ref.optIn!, (value) => value === DEFAULT_JOB.optIn, within("the default opt-in", ctx));
+			await until(ref.plane!, (value) => value === k.pi, within("the job's plane", ctx));
 			await ref.configure!(
 				{
 					objective: "Send the weekly report",
@@ -112,6 +113,8 @@ it("starts a trigger as a disabled timer, and configures it", async () => {
 		await k.holding(ann, k.pi, trigger, async (ref, ctx) => {
 			await until(ref.source!, (value) => value === DEFAULT_TRIGGER.source, within("the default source", ctx));
 			await until(ref.enabled!, (value) => value === DEFAULT_TRIGGER.enabled, within("the default switch", ctx));
+			await until(ref.plane!, (value) => value === k.pi, within("the trigger's plane", ctx));
+			await until(ref.lastFiredAt!, (value) => value === 0, within("the never-fired clock", ctx));
 			await ref.configure!({ source: "webhook", brief: "a saved link", everyMinutes: 15, enabled: true }, ctx);
 			await until(ref.source!, (value) => value === "webhook", within("the source", ctx));
 			await until(ref.brief!, (value) => value === "a saved link", within("the brief", ctx));
@@ -138,18 +141,17 @@ it("lists the things' state for the server's scans, and puts and reads the ledge
 			assert.equal(jobs[0]?.state.objective, "Send the report");
 			assert.equal(jobs[0]?.state.status, "draft");
 
-			await store.putEvent(
-				{
-					event: "e1",
-					plane: "p1",
-					trigger: "t1",
-					source: "webhook",
-					dedupe: "h1",
-					payload: "{}",
-					receivedAt: 10,
-				},
-				ctx,
-			);
+			const event = {
+				event: "e1",
+				plane: "p1",
+				trigger: "t1",
+				source: "webhook",
+				dedupe: "h1",
+				payload: "{}",
+				receivedAt: 10,
+			};
+			assert.equal(await store.addEvent(event, ctx), true);
+			assert.equal(await store.addEvent(event, ctx), false);
 			await store.putSignal(
 				{
 					signal: "s1",
@@ -222,6 +224,31 @@ it("lists the things' state for the server's scans, and puts and reads the ledge
 			assert.equal((await store.approvals({}, ctx))[0]?.action, "send");
 			assert.equal((await store.costs({}, ctx))[0]?.cents, 2);
 		}, context);
+	});
+});
+
+it("migrates a version 1 job or trigger document: plane and lastFiredAt are added", () => {
+	const oldJob = {
+		objective: "Send the report",
+		checks: "",
+		status: "draft",
+		optIn: false,
+		scope: "",
+		tools: [],
+		risk: "read",
+		tokenBudget: 1,
+		minuteBudget: 1,
+		roundBudget: 1,
+		trigger: "",
+		signal: "",
+		session: "",
+	};
+	assert.deepEqual(JobDoc.migrate(oldJob, 1, context), { ...oldJob, plane: "" });
+	const oldTrigger = { source: "timer", brief: "", everyMinutes: 0, enabled: false };
+	assert.deepEqual(TriggerDoc.migrate(oldTrigger, 1, context), {
+		...oldTrigger,
+		plane: "",
+		lastFiredAt: 0,
 	});
 });
 

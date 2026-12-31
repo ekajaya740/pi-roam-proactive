@@ -1,6 +1,6 @@
-// The plugin's store: the old scheduler's task rows (`TasksStore`), and the kernel's records (`KernelStore`): each
-// plane's policy, job and trigger state as a keyed document by its thing id (so the server's loops update them and the
-// page reads them live), and the queue's ledger tables: events, signals, runs, artifacts, approvals and costs.
+// The plugin's store (`KernelStore`): each plane's policy, job and trigger state as a keyed document by its thing id
+// (so the server's loops update them and the page reads them live), and the ledger tables: events, signals, runs,
+// artifacts, approvals and costs.
 import {
 	arr,
 	bool,
@@ -25,111 +25,6 @@ import {
 } from "./contract.ts";
 import { proactivePlugin } from "./plugin.ts";
 
-/** One task's schedule: what to send, where, and when it last ran. */
-const TaskRow = obj({
-	task: str(),
-	prompt: str(),
-	session: str(),
-	intervalMinutes: int(),
-	lastRunAt: int(),
-	day: str(),
-	runsToday: int(),
-});
-
-/** The scheduler's tasks (see the file's head). */
-export const TasksStore = proactivePlugin.local("store", {
-	version: 1,
-	params: {},
-	members: {
-		/** What each task says now; the timer asks this once per tick. */
-		rows: method(obj({}), arr(TaskRow)),
-		/** Records a task's fields; a row the task never had is made with no run yet. */
-		upsert: method(obj({ task: str(), prompt: str(), session: str(), intervalMinutes: int() })),
-		/** Records a run that was placed, on `day`, counting it. */
-		ran: method(obj({ task: str(), at: int(), day: str() })),
-		/** Forgets a task. Safe to repeat. */
-		remove: method(obj({ task: str() })),
-		/** Records a webhook delivery once; answers false when the request id was seen already. */
-		claim: method(obj({ request: str(), task: str(), at: int() }), bool()),
-	},
-});
-
-/** The scheduler object: no state of its own; it starts the timer when served. */
-export const Scheduler = proactivePlugin.local("scheduler", { version: 1, params: {}, members: {} });
-
-/** One row per webhook delivery, keyed by its request id: a retried delivery is not counted twice. */
-const Hooks = proactivePlugin.table("hooks", {
-	version: 1,
-	columns: { request: str(), task: str(), at: int() },
-	key: ["request"],
-});
-
-/** One row per task, keyed by the task's id. */
-const Tasks = proactivePlugin.table("tasks", {
-	version: 1,
-	columns: {
-		task: str(),
-		prompt: str(),
-		session: str(),
-		intervalMinutes: int(),
-		lastRunAt: int(),
-		day: str(),
-		runsToday: int(),
-	},
-	key: ["task"],
-});
-
-/** Serves `TasksStore` on `host`. */
-export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
-	host.serve(TasksStore, (_params, self) => {
-		const tasks = self.table(Tasks);
-		const hooks = self.table(Hooks);
-		return {
-			rows: (_args, ctx) => self.tx(async (tx) => (await tx.page(tasks, query(Tasks), 1000)).items, ctx),
-			upsert: ({ task, prompt, session, intervalMinutes }, ctx) =>
-				self.tx(async (tx) => {
-					const known = await tx.get(tasks, { task });
-					tx.put(tasks, {
-						task,
-						prompt,
-						session,
-						intervalMinutes,
-						lastRunAt: known?.lastRunAt ?? 0,
-						day: known?.day ?? "",
-						runsToday: known?.runsToday ?? 0,
-					});
-					return null;
-				}, ctx),
-			ran: ({ task, at, day }, ctx) =>
-				self.tx(async (tx) => {
-					const known = await tx.get(tasks, { task });
-					if (known === undefined) return null;
-					tx.update(
-						tasks,
-						{ task },
-						{
-							lastRunAt: at,
-							day,
-							runsToday: known.day === day ? known.runsToday + 1 : 1,
-						},
-					);
-					return null;
-				}, ctx),
-			claim: ({ request, task, at }, ctx) =>
-				self.tx(async (tx) => {
-					if ((await tx.get(hooks, { request })) !== undefined) return false;
-					tx.put(hooks, { request, task, at });
-					return true;
-				}, ctx),
-			remove: ({ task }, ctx) =>
-				self.tx(async (tx) => {
-					tx.delete(tasks, { task });
-					return null;
-				}, ctx),
-		};
-	});
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The kernel's state documents: one keyed document per kind, each key a thing's id. The server's loops and the page
 // read the same record; a document's first write is its make.
@@ -144,23 +39,35 @@ export const PolicyDoc = proactivePlugin.document("policy-state", {
 	checkpointWhen: () => true,
 });
 
-/** One job's state, by its thing's id. */
+/**
+ * One job's state, by its thing's id. Version 2 adds `plane` (the workspace the job lives in); a version 1 document
+ * reads with `plane: ""`.
+ */
 export const JobDoc = proactivePlugin.document("job-state", {
 	schema: JobState,
-	version: 1,
+	version: 2,
 	keyed: true,
 	persist: true,
 	initial: () => ({ ...DEFAULT_JOB }),
+	migrate: (old) => ({ ...(old as unknown as Omit<JobState, "plane">), plane: "" }),
 	checkpointWhen: () => true,
 });
 
-/** One trigger's state, by its thing's id. */
+/**
+ * One trigger's state, by its thing's id. Version 2 adds `plane` (the workspace the trigger lives in) and
+ * `lastFiredAt`; a version 1 document reads with `plane: ""` and `lastFiredAt: 0`.
+ */
 export const TriggerDoc = proactivePlugin.document("trigger-state", {
 	schema: TriggerState,
-	version: 1,
+	version: 2,
 	keyed: true,
 	persist: true,
 	initial: () => ({ ...DEFAULT_TRIGGER }),
+	migrate: (old) => ({
+		...(old as unknown as Omit<TriggerState, "plane" | "lastFiredAt">),
+		plane: "",
+		lastFiredAt: 0,
+	}),
 	checkpointWhen: () => true,
 });
 
@@ -399,6 +306,8 @@ export const KernelStore = proactivePlugin.local("kernel", {
 		setJobStatus: method(obj({ job: str(), status: JobStatus })),
 		/** Writes trigger `trigger`'s state whole. */
 		saveTrigger: method(obj({ trigger: str(), state: TriggerState })),
+		/** Notes that trigger `trigger`'s timer fired at `at`. */
+		noteTriggerFired: method(obj({ trigger: str(), at: int() })),
 		/** Forgets policy thing `policy`. Safe to repeat. */
 		retirePolicy: method(obj({ policy: str() })),
 		/** Forgets job `job`. Safe to repeat. */
@@ -409,10 +318,10 @@ export const KernelStore = proactivePlugin.local("kernel", {
 		listPolicies: method(obj({}), arr(PolicyEntry)),
 		/** Every job, for the server's scans and the board. */
 		listJobs: method(obj({}), arr(JobEntry)),
-		/** Every trigger, for the scheduler. */
+		/** Every trigger, for the timer and the webhook. */
 		listTriggers: method(obj({}), arr(TriggerEntry)),
-		/** Records one event of the inbox. */
-		putEvent: method(EventRow),
+		/** Records one event of the inbox; answers false when an event with its id is there already (a duplicate). */
+		addEvent: method(EventRow, bool()),
 		/** Every event. */
 		events: method(obj({}), arr(EventRow)),
 		/** Records one triage decision. */
@@ -473,6 +382,7 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 				jobs.change(
 					job,
 					(draft) => {
+						draft.plane = state.plane;
 						draft.objective = state.objective;
 						draft.checks = state.checks;
 						draft.status = state.status;
@@ -507,6 +417,17 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 						draft.brief = state.brief;
 						draft.everyMinutes = state.everyMinutes;
 						draft.enabled = state.enabled;
+						draft.plane = state.plane;
+						draft.lastFiredAt = state.lastFiredAt;
+						return null;
+					},
+					ctx,
+				),
+			noteTriggerFired: ({ trigger, at }, ctx) =>
+				triggers.change(
+					trigger,
+					(draft) => {
+						draft.lastFiredAt = at;
 						return null;
 					},
 					ctx,
@@ -547,10 +468,11 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 				}
 				return rows;
 			},
-			putEvent: (row, ctx) =>
+			addEvent: (row, ctx) =>
 				self.tx(async (tx) => {
+					if ((await tx.get(events, { event: row.event })) !== undefined) return false;
 					tx.put(events, row);
-					return null;
+					return true;
 				}, ctx),
 			events: (_args, ctx) => self.tx(async (tx) => (await tx.page(events, query(Events), 1000)).items, ctx),
 			putSignal: (row, ctx) =>

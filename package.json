@@ -1,7 +1,7 @@
 {
 	"name": "ekajaya-proactive",
-	"version": "0.4.0",
-	"description": "Proactive agent kernel in Pi Roam: plane workspaces, policy, triggers, jobs and their ledger, with the interval and webhook tasks",
+	"version": "0.5.0",
+	"description": "Proactive agent kernel in Pi Roam: planes, policy, triggers, an event inbox, jobs and their ledger",
 	"keywords": [
 		"pi-roam-plugin"
 	],

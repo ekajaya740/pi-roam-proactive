@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.0] - 2026-12-31
+
+### Changed — triggers emit events (Phase 1)
+
+- The `task` kind, its scheduler, webhook and board are retired: things of the old kind stay as unavailable rows.
+- A `trigger` now only puts an **Event** in the inbox, deduped and prefilters first (no model call, nothing sent to a
+  session):
+  - Timer: a server timer every 30 s fires enabled `timer` triggers with `everyMinutes > 0` when due (`lastFiredAt`
+    noted; the dedupe key is the slot's due time).
+  - Webhook: `POST /x/ekajaya.proactive/hook` with `{ trigger, requestId, payload? }` and a bearer token of
+    HMAC-SHA256 of the trigger's id under the Pi's secret; answers 400, 403, 404, 409 (disabled) or 200
+    `{ queued, requestId, event?, reason? }`.
+  - Events: `event` is a SHA-256 of plane, trigger and dedupe key; a payload empty or past 64 KiB is dropped, and a
+    repeated dedupe key is dropped as `duplicate`.
+- `job` and `trigger` state documents move to version 2: `plane` added to both, `lastFiredAt` to the trigger
+  (migrated with `plane: ""`, `lastFiredAt: 0`).
+- The board feed now shows the jobs: columns Draft, Accepted, Running, Waiting for approval, Done, Failed, Rejected.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added — the kernel's records (Phase 0)

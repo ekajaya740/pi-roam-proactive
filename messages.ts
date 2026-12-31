@@ -3,15 +3,9 @@ import { proactivePlugin } from "./plugin.ts";
 
 export const messages = proactivePlugin.messages({
 	en: {
-		kindTitle: "Task",
-		view: "Task",
 		tickRead: "Read",
 		tickWrite: "Edit",
 		save: "Save",
-		run: "Run now",
-		prompt: "Prompt",
-		session: "Session",
-		interval: "Every (minutes, 0 = only Run)",
 		planeTitle: "Proactive agent",
 		policyTitle: "Policy",
 		policyView: "Policy",
@@ -44,15 +38,9 @@ export const messages = proactivePlugin.messages({
 		reject: "Reject",
 	},
 	de: {
-		kindTitle: "Aufgabe",
-		view: "Aufgabe",
 		tickRead: "Lesen",
 		tickWrite: "Bearbeiten",
 		save: "Speichern",
-		run: "Jetzt ausführen",
-		prompt: "Eingabe",
-		session: "Sitzung",
-		interval: "Alle (Minuten, 0 = nur Ausführen)",
 		planeTitle: "Proaktiver Agent",
 		policyTitle: "Richtlinie",
 		policyView: "Richtlinie",

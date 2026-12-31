@@ -1,64 +1,12 @@
-// The plugin's contract: the old task kind (`ekajaya.proactive.task`), and the kernel — a plane workspace
-// (`ekajaya.proactive.plane`, titled "Proactive agent") holding its policy, triggers and jobs. A trigger wakes the
-// judgment layer; a job is one authorized unit of work with its checks, mandate, status and budgets.
-import {
-	arr,
-	bool,
-	editor,
-	int,
-	method,
-	obj,
-	oneOf,
-	opt,
-	participant,
-	type Static,
-	str,
-	viewer,
-} from "@earendil-works/pi-roam/v1";
+// The plugin's contract: the kernel — a plane workspace (`ekajaya.proactive.plane`, titled "Proactive agent") holding
+// its policy, triggers and jobs. A trigger wakes the judgment layer; a job is one authorized unit of work with its
+// checks, mandate, status and budgets.
+import { arr, bool, editor, int, method, obj, oneOf, opt, type Static, str, viewer } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { proactivePlugin } from "./plugin.ts";
 
-/** A task's one view (`ekajaya.proactive.task`). */
-export const TaskView = proactivePlugin.view("task");
-
 /** Where the plugin serves its board feed (`/x/ekajaya.proactive/board`), for `ekajaya.kanban` or any reader. */
 export const BOARD_PATH = proactivePlugin.route("board");
-
-/** What Configure changes: each field left out stays as it is. */
-export const TaskConfig = obj({
-	prompt: opt(str()),
-	session: opt(str()),
-	intervalMinutes: opt(int()),
-});
-
-/** A task: its fields, Configure, and Run. */
-export const TaskKind = proactivePlugin.thing("task", {
-	version: 1,
-	make: { atLeast: editor },
-	state: {
-		prompt: str(),
-		session: str(),
-		intervalMinutes: int(),
-	},
-	methods: {
-		/** Sets the fields given, leaving the others as they are. */
-		configure: method(TaskConfig),
-		/** Places the prompt in the session's main conversation now. */
-		run: method(),
-	},
-	ticks: {
-		read: {
-			label: messages.message("tickRead"),
-			gives: ["prompt", "session", "intervalMinutes"],
-			atLeast: viewer,
-		},
-		write: {
-			label: messages.message("tickWrite"),
-			gives: ["read", "configure", "run"],
-			atLeast: participant,
-		},
-	},
-});
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The kernel. A plane is a workspace kind ("Proactive agent"), one per plane (Personal, a repo); inside it live its
@@ -170,6 +118,8 @@ export type JobStatus = Static<typeof JobStatus>;
 
 /** A job's state (`ekajaya.proactive.job`): objective, checks, status, and its mandate (scope, tools, risk, budget). */
 const jobFields = {
+	/** The plane workspace the job lives in (set at its make). */
+	plane: str(),
 	/** What the job is for, in one or more lines. */
 	objective: str(),
 	/** How it is proven done: a command or checks description. */
@@ -205,6 +155,7 @@ export type JobState = Static<typeof JobState>;
 
 /** What a new job starts with: draft, no opt-in, read-only, the default mandate budget. */
 export const DEFAULT_JOB: JobState = {
+	plane: "",
 	objective: "",
 	checks: "",
 	status: "draft",
@@ -253,6 +204,7 @@ export const JobKind = proactivePlugin.thing("job", {
 		read: {
 			label: messages.message("tickRead"),
 			gives: [
+				"plane",
 				"objective",
 				"checks",
 				"status",
@@ -296,6 +248,10 @@ const triggerFields = {
 	everyMinutes: int(),
 	/** Whether the trigger is live. */
 	enabled: bool(),
+	/** The plane workspace the trigger lives in (set at its make); its events carry it. */
+	plane: str(),
+	/** When the timer last fired (0: never yet). */
+	lastFiredAt: int(),
 };
 
 /** A trigger's state. */
@@ -309,6 +265,8 @@ export const DEFAULT_TRIGGER: TriggerState = {
 	brief: "",
 	everyMinutes: 0,
 	enabled: false,
+	plane: "",
+	lastFiredAt: 0,
 };
 
 /** A trigger's one view (`ekajaya.proactive.trigger`). */
@@ -334,7 +292,7 @@ export const TriggerKind = proactivePlugin.thing("trigger", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["source", "brief", "everyMinutes", "enabled"],
+			gives: ["source", "brief", "everyMinutes", "enabled", "plane", "lastFiredAt"],
 			atLeast: viewer,
 		},
 		write: {

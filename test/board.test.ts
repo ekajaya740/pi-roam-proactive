@@ -1,81 +1,83 @@
-// The board feed: columns by how a task runs (scheduled, manual, incomplete), one card per task with its next and
-// last run.
+// The board feed: columns by job status (draft, accepted, running, waiting, done, failed, rejected), one card per
+// job with its risk, mandate and plane.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { buildBoard, cardOf, type TaskSummary } from "../board.ts";
+import { buildBoard, cardOf, type JobSummary } from "../board.ts";
+import { DEFAULT_JOB } from "../contract.ts";
 
-const T0 = 1_700_000_000_000;
-const MIN = 60_000;
-
-function row(overrides: Partial<TaskSummary> = {}): TaskSummary {
+function row(overrides: Partial<JobSummary["state"]> = {}, id = "j-1"): JobSummary {
 	return {
-		task: "t-1",
-		prompt: "Check the inbox",
-		session: "session-1",
-		intervalMinutes: 30,
-		lastRunAt: 0,
-		day: "",
-		runsToday: 0,
-		...overrides,
+		job: id,
+		state: { ...DEFAULT_JOB, objective: "Send the weekly report", plane: "plane-1", ...overrides },
 	};
 }
 
-it("puts each task in its column: scheduled, manual or incomplete, in that order", () => {
+it("puts each job in its status's column, in order, with its work state", () => {
 	const board = buildBoard(
 		[
-			row({ task: "a" }),
-			row({ task: "b", intervalMinutes: 0 }),
-			row({ task: "c", prompt: "" }),
-			row({ task: "d", session: "" }),
+			row({ status: "draft" }, "a"),
+			row({ status: "accepted" }, "b"),
+			row({ status: "running" }, "c"),
+			row({ status: "waiting" }, "d"),
+			row({ status: "done" }, "e"),
+			row({ status: "failed" }, "f"),
+			row({ status: "rejected" }, "g"),
 		],
-		new Map([["a", "Inbox check"]]),
-		T0,
+		new Map([["c", "CI fix"]]),
+		1_000,
 	);
 	assert.equal(board.version, 1);
+	assert.equal(board.title, "Proactive jobs");
 	assert.deepEqual(
 		board.columns.map((column) => column.id),
-		["scheduled", "manual", "incomplete"],
+		["draft", "accepted", "running", "waiting", "done", "failed", "rejected"],
 	);
 	assert.deepEqual(
 		board.columns.map((column) => column.cards.length),
-		[1, 1, 2],
+		[1, 1, 1, 1, 1, 1, 1],
 	);
-	const scheduled = board.columns[0]?.cards[0];
-	assert.equal(scheduled?.title, "Inbox check");
-	assert.equal(scheduled?.subtitle, "Check the inbox");
-	assert.equal(scheduled?.tone, "info");
-	assert.deepEqual(scheduled?.badges, ["every 30 min"]);
-	assert.deepEqual(scheduled?.details, [
-		{ label: "Next run", value: "on the next tick" },
-		{ label: "Session", value: "session-" },
-	]);
-	assert.deepEqual(scheduled?.open, { workspace: "session-1", thing: "a" });
+	const running = board.columns[2]?.cards[0];
+	assert.equal(running?.title, "CI fix");
+	assert.equal(running?.subtitle, "Send the weekly report");
+	assert.equal(running?.state, "working");
 });
 
-it("tells when a scheduled task is next due and when it last ran", () => {
-	const card = cardOf(row({ lastRunAt: T0 - 10 * MIN, day: "2023-11-14", runsToday: 3 }), undefined, T0);
-	assert.equal(card.title, "Check the inbox");
-	assert.equal(card.subtitle, undefined);
-	assert.deepEqual(card.badges, ["every 30 min", "3 of 48 today"]);
-	assert.deepEqual(card.details?.[0], { label: "Next run", value: "in 20 min" });
-	assert.deepEqual(card.details?.[1], { label: "Last run", value: "10 min ago" });
-});
-
-it("says a manual task runs only with Run, and has no tone or deadline", () => {
-	const card = cardOf(row({ intervalMinutes: 0 }), undefined, T0);
-	assert.equal(card.tone, undefined);
-	assert.deepEqual(card.badges, ["manual only"]);
+it("opens a card on its job thing in its plane, and shows its risk and mandate", () => {
+	const card = cardOf(
+		row({
+			plane: "plane-1",
+			risk: "draft",
+			optIn: true,
+			scope: "the mail account",
+			tokenBudget: 500,
+			minuteBudget: 5,
+			roundBudget: 2,
+		}),
+		undefined,
+	);
+	assert.equal(card.title, "Send the weekly report");
+	assert.deepEqual(card.badges, ["risk: draft", "opt-in"]);
 	assert.deepEqual(card.details, [
-		{ label: "Next run", value: "only with Run" },
-		{ label: "Session", value: "session-" },
+		{ label: "Scope", value: "the mail account" },
+		{ label: "Plane", value: "plane-1" },
+		{ label: "Tokens", value: "500" },
+		{ label: "Minutes", value: "5" },
+		{ label: "Rounds", value: "2" },
 	]);
+	assert.deepEqual(card.open, { workspace: "plane-1", thing: "j-1" });
+	assert.equal(card.state, "idle");
 });
 
-it("tells what an incomplete task is missing, and opens nothing without a session", () => {
-	const card = cardOf(row({ prompt: "", session: "" }), "Weekly report", T0);
-	assert.equal(card.title, "Weekly report");
+it("marks a job with no objective and leaves open off without a plane", () => {
+	const card = cardOf({ job: "j-2", state: { ...DEFAULT_JOB, objective: "", plane: "" } }, undefined);
+	assert.equal(card.title, "(untitled)");
+	assert.equal(card.body, "Set an objective for this job.");
 	assert.equal(card.tone, "warn");
-	assert.equal(card.body, "Set a prompt and a session for this task.");
 	assert.equal(card.open, undefined);
-	assert.deepEqual(card.details, undefined);
+});
+
+it("falls back to the objective when the job has no name", () => {
+	const card = cardOf(row(), "");
+	assert.equal(card.title, "Send the weekly report");
+	assert.equal(card.subtitle, undefined);
 });

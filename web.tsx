@@ -1,9 +1,8 @@
-// The plugin on the page: the old Task kind's page; the plane workspace kind ("Proactive agent"); and the Policy, Job
-// and Trigger pages, each with its fields and its actions for those who may edit.
+// The plugin on the page: the plane workspace kind ("Proactive agent"); and the Policy, Job and Trigger pages, each
+// with its fields and its actions for those who may edit.
 import { Button, Stack, Text } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
-	AddIcon,
 	BoltIcon,
 	ErrorLine,
 	PolicyIcon,
@@ -16,33 +15,10 @@ import {
 	workspacePage,
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import {
-	JobKind,
-	JobView,
-	Plane,
-	PolicyKind,
-	PolicyView,
-	TaskKind,
-	TaskView,
-	TriggerKind,
-	TriggerView,
-} from "./contract.ts";
+import { JobKind, JobView, Plane, PolicyKind, PolicyView, TriggerKind, TriggerView } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 export default defineFacet((_host, self) => {
-	thingPage(self, TaskKind, {
-		title: messages.message("kindTitle"),
-		icon: AddIcon,
-		views: [
-			{
-				id: TaskView,
-				title: messages.message("view"),
-				area: "main",
-				component: TaskScreen,
-				read: ["prompt", "session", "intervalMinutes"],
-			},
-		],
-	});
 	workspacePage(self, Plane, {
 		title: messages.message("planeTitle"),
 		icon: SmartToyIcon,
@@ -99,76 +75,6 @@ export default defineFacet((_host, self) => {
 	});
 	self.contribute(Translations, messages.translations);
 });
-
-/** A task: its fields for a reader; Save and Run for an editor. */
-function TaskScreen({ held }: ThingViewProps<typeof TaskKind, ["prompt", "session", "intervalMinutes"]>) {
-	const { prompt, session, intervalMinutes } = held.data;
-	const write = held.can.write;
-	const action = useAction(held);
-	const { t } = useMessages(messages);
-	const [nextPrompt, setNextPrompt] = useState(prompt);
-	const [nextSession, setNextSession] = useState(session);
-	const [nextInterval, setNextInterval] = useState(String(intervalMinutes));
-	return (
-		<Stack gap="small">
-			<label>
-				<Text>{t("prompt")}</Text>
-				<input
-					data-task-prompt
-					value={nextPrompt}
-					disabled={write === undefined}
-					onChange={(event) => setNextPrompt(event.target.value)}
-				/>
-			</label>
-			<label>
-				<Text>{t("session")}</Text>
-				<input
-					data-task-session
-					value={nextSession}
-					disabled={write === undefined}
-					onChange={(event) => setNextSession(event.target.value)}
-				/>
-			</label>
-			<label>
-				<Text>{t("interval")}</Text>
-				<input
-					data-task-interval
-					type="number"
-					min={0}
-					value={nextInterval}
-					disabled={write === undefined}
-					onChange={(event) => setNextInterval(event.target.value)}
-				/>
-			</label>
-			{write !== undefined && (
-				<>
-					<Button
-						data-task-save
-						pending={action.pending}
-						onClick={() =>
-							action.run((ctx) =>
-								write.configure(
-									{
-										prompt: nextPrompt,
-										session: nextSession,
-										intervalMinutes: Number(nextInterval) || 0,
-									},
-									ctx,
-								),
-							)
-						}
-					>
-						{t("save")}
-					</Button>
-					<Button data-task-run pending={action.pending} onClick={() => action.run((ctx) => write.run(ctx))}>
-						{t("run")}
-					</Button>
-				</>
-			)}
-			<ErrorLine text={action.error} />
-		</Stack>
-	);
-}
 
 /** A plane's policy: its goals, mode and budget; Save for an editor. */
 function PolicyScreen({
