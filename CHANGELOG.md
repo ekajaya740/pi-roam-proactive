@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.0] - 2026-12-31
+
+### Added — approvals and the risk gate (Phase 4)
+
+- `ToolApproval` (request `ekajaya.proactive.approval`): raised by the gate from the tool call it parks; shown under
+  the call and in the Inbox; a person (Participant or above) answers yes or no; 15 minutes unanswered expires as a
+  no; `notice: false`, so the answer wakes the parked call. Default request form registered (`requestForm`).
+- Worker facet (`worker.ts`): while a session's agents hold the Job thing of that session (the job whose `session`
+  is this worker's session), a tool call whose action class is above the job's mandate `risk` parks and asks; a yes
+  runs the call, a no, decline, expiry or close blocks it. Calls within the mandate run; a question the mandate no
+  longer needs is withdrawn.
+- Action classes (`gate.ts`): `read` for read/list/grep/glob/search/... tools; `write` for write, edit, bash and any
+  unknown tool; `spend` for pay, send, publish, book, ...; `delete` for delete, remove, purge, ...; a call is within
+  the mandate when its class rank is at or below the job's risk (`read < draft < write < spend < delete`).
+- Tests: tool classification, mandate comparison and target text (`test/gate.test.ts`).
+
 ## [0.7.0] - 2026-12-31
 
 ### Added — dispatch to the Pi Roam runner (Phase 3)

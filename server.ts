@@ -2,15 +2,25 @@
 // Policy, Job and Trigger kinds over the keyed state documents in `store.ts`; the trigger timer and webhook
 // (`triggers.ts`), which only put deduped Events in the inbox; and the board feed of jobs (`board.ts`).
 import { defineFacet, invalid, until } from "@earendil-works/pi-roam/v1";
-import { thingServer, workspaceServer } from "@earendil-works/pi-roam/v1/server";
+import { serveRequestTypes, thingServer, workspaceServer } from "@earendil-works/pi-roam/v1/server";
 import { serveBoard } from "./board.ts";
-import { DEFAULT_JOB, DEFAULT_POLICY, DEFAULT_TRIGGER, JobKind, Plane, PolicyKind, TriggerKind } from "./contract.ts";
+import {
+	DEFAULT_JOB,
+	DEFAULT_POLICY,
+	DEFAULT_TRIGGER,
+	JobKind,
+	Plane,
+	PolicyKind,
+	ToolApproval,
+	TriggerKind,
+} from "./contract.ts";
 import { serveDispatch } from "./dispatch.ts";
 import { KernelStore, serveKernel } from "./store.ts";
 import { serveTriage } from "./triage.ts";
 import { serveHook, serveTriggerTimer } from "./triggers.ts";
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
+	serveRequestTypes(self, [ToolApproval]);
 	serveKernel(host);
 	serveBoard(host);
 	serveTriggerTimer(host);

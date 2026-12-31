@@ -90,6 +90,27 @@ A server timer (`DISPATCH_TICK_MS` 10 s) starts accepted jobs on Pi Roam and fol
 - The engine's own board (`/x/ekajaya.persistent/board`) shows the objectives it opened; each lives in the job's
   plane, so the plane lists the sessions and objectives the work came from.
 
+## Approvals and the risk gate (0.8.0)
+
+Every job's mandate carries a **risk** class — `read < draft < write < spend < delete` — the highest action class it
+may take unattended. In a job's session, the plugin's worker facet watches the session's agents' tool calls:
+
+- The gate (`worker.ts`) is given again whenever the job's `risk`, `status` or `session` changes; the job is found by
+  the Job thing the session's agents hold whose `session` is this worker's session (the job lives in the plane above).
+- **Action class** (`gate.ts`): `read` for read / list / grep / glob / search / ... tools; `write` for `write`,
+  `edit`, `bash` and any unknown tool; `spend` for pay / send / publish / book / ... names; `delete` for delete /
+  remove / purge / ... names. A call within the mandate runs with no question.
+- **Above the mandate**, the call parks and a `ToolApproval` request (`ekajaya.proactive.approval`) is raised from it:
+  a card under the call and in the Inbox, `{ job, tool, action, target }`, answered yes or no by a person
+  (Participant or above in the session). A yes runs the call; no, a decline, a close or **15 minutes unanswered
+  (expired = no)** blocks it. The settlement wakes the parked call (`notice: false`). If the mandate changes so the
+  call is allowed while it waits, the question is withdrawn (`SessionRequestWrites.withdraw`).
+- **Per-job opt-in**: `optIn` is set only when triage auto-accepted a job in `auto` mode; `observe`-mode jobs wait
+  for a human's Accept, and its risk can be changed on the job page before accepting. A new job starts at `risk:
+  read` unless the decider proposed another class, so the rules decider's jobs ask before any write.
+- **Outbox** (drafts for a human to release) is not built yet: it waits on the first jobs that produce drafts
+  (email/calendar drafts). The `approvals` ledger table stays reserved for server-side approval records.
+
 ## Board feed
 
 `GET /x/ekajaya.proactive/board` answers this plugin's jobs as a board feed (version 1), for `ekajaya.kanban` or any
@@ -100,7 +121,7 @@ contract is the JSON alone (see `board.ts`).
 
 ## Still to come
 
-- Phase 4–6 — approvals, risk gates and outbox; deterministic verification, receipts and memory; the pages.
+- Phase 5–6 — deterministic verification, receipts, cost from session spend, memory; the pages and the outbox.
 
 ## Develop
 

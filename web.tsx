@@ -6,6 +6,7 @@ import {
 	BoltIcon,
 	ErrorLine,
 	PolicyIcon,
+	requestForm,
 	SmartToyIcon,
 	TaskAltIcon,
 	type ThingViewProps,
@@ -15,7 +16,7 @@ import {
 	workspacePage,
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import { JobKind, JobView, Plane, PolicyKind, PolicyView, TriggerKind, TriggerView } from "./contract.ts";
+import { JobKind, JobView, Plane, PolicyKind, PolicyView, ToolApproval, TriggerKind, TriggerView } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 export default defineFacet((_host, self) => {
@@ -73,6 +74,7 @@ export default defineFacet((_host, self) => {
 			},
 		],
 	});
+	requestForm(self, ToolApproval);
 	self.contribute(Translations, messages.translations);
 });
 

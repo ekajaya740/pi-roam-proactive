@@ -1,7 +1,20 @@
 // The plugin's contract: the kernel — a plane workspace (`ekajaya.proactive.plane`, titled "Proactive agent") holding
 // its policy, triggers and jobs. A trigger wakes the judgment layer; a job is one authorized unit of work with its
 // checks, mandate, status and budgets.
-import { arr, bool, editor, int, method, obj, oneOf, opt, type Static, str, viewer } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	editor,
+	int,
+	method,
+	obj,
+	oneOf,
+	opt,
+	participant,
+	type Static,
+	str,
+	viewer,
+} from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { proactivePlugin } from "./plugin.ts";
 
@@ -314,4 +327,33 @@ export const TriggerKind = proactivePlugin.thing("trigger", {
 			atLeast: editor,
 		},
 	},
+});
+
+/**
+ * A tool call beyond the job's mandate risk: a person (Participant or above in the session) says yes or no on its
+ * card under the parked call or in the Inbox; the first answer settles it, and one unanswered for 15 minutes expires
+ * as a no. Raised by the gate on the session's worker (`worker.ts`) from the call it parks; `notice: false`, so the
+ * answer wakes the parked call instead of starting a turn.
+ */
+export const ToolApproval = proactivePlugin.request("approval", {
+	version: 1,
+	input: obj({
+		/** The job, by its objective's first line. */
+		job: str({ max: 200 }),
+		/** The tool the agent called (its installed name). */
+		tool: str({ max: 200 }),
+		/** The action class: read, draft, write, spend or delete. */
+		action: str({ max: 40 }),
+		/** What the call touches (a command, a path, its arguments as JSON), shown to the person. */
+		target: str({ max: 2000 }),
+	}),
+	answer: obj({ allow: bool() }),
+	answeredBy: { atLeast: participant },
+	raisedBy: "agents",
+	workerRaise: true,
+	notice: false,
+	title: messages.message("approvalTitle"),
+	describe: ({ action, tool, target }) => `${action}: ${tool} — ${target}`,
+	waiting: "Waiting for a person to approve an action beyond the job's mandate",
+	lasts: 15 * 60 * 1000,
 });
