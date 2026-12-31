@@ -32,6 +32,7 @@ import {
 	DEFAULT_POLICY,
 	DEFAULT_TRIGGER,
 	DraftKind,
+	GateSink,
 	JobKind,
 	OutboxSink,
 	Plane,
@@ -93,6 +94,71 @@ export default defineFacet((host, self) => {
 		},
 		{ admit: sinkAdmit },
 	);
+	// The gate sink: a job session's worker gate reports approvals; the server writes the approvals row and moves the
+	// job between running and waiting.
+	host.serve(
+		GateSink,
+		(_params, _principal, _admitted, sink) => {
+			const runtime = sink.registry(ServerRuntime);
+			return {
+				raised: (args, ctx) =>
+					runtime.value.host.root(async (root) => {
+						const store = await root.get(KernelStore, {});
+						const jobs = await store.listJobs({}, root);
+						const job = jobs.find((row) => row.state.session === args.session);
+						if (job === undefined) return {};
+						const runs = await store.runs({}, root);
+						const run = runs
+							.filter((row) => row.job === job.job && row.status === "running")
+							.sort((a, b) => b.startedAt - a.startedAt)[0];
+						const now = Date.now();
+						await store.putApproval(
+							{
+								approval: args.request,
+								job: job.job,
+								run: run?.run ?? "",
+								plane: job.state.plane,
+								action: args.tool.slice(0, 200),
+								target: args.target.slice(0, 2000),
+								risk: args.action,
+								status: "pending",
+								requestedAt: now,
+								decidedAt: 0,
+								decidedBy: "",
+								expiresAt: args.expiresAt,
+							},
+							root,
+						);
+						if (job.state.status === "running") {
+							await store.setJobStatus({ job: job.job, status: "waiting" }, root);
+						}
+						return {};
+					}, ctx),
+				settled: (args, ctx) =>
+					runtime.value.host.root(async (root) => {
+						const store = await root.get(KernelStore, {});
+						const now = Date.now();
+						const approvals = await store.approvals({}, root);
+						const row = approvals.find((candidate) => candidate.approval === args.request);
+						if (row === undefined) return {};
+						await store.putApproval({ ...row, status: args.outcome, decidedAt: now }, root);
+						const jobs = await store.listJobs({}, root);
+						const job = jobs.find((candidate) => candidate.job === row.job);
+						if (job !== undefined && job.state.status === "waiting") {
+							const stillPending = approvals.some(
+								(candidate) =>
+									candidate.job === row.job &&
+									candidate.approval !== row.approval &&
+									candidate.status === "pending",
+							);
+							if (!stillPending) await store.setJobStatus({ job: job.job, status: "running" }, root);
+						}
+						return {};
+					}, ctx),
+			};
+		},
+		{ admit: gateAdmit },
+	);
 	serveKernel(host);
 	serveBoard(host);
 	serveTriggerTimer(host);
@@ -130,6 +196,8 @@ export default defineFacet((host, self) => {
 			const dailyCents = self.derive([record], ([state]) => state.dailyCents);
 			const throttlePercent = self.derive([record], ([state]) => state.throttlePercent);
 			const approvalMinutes = self.derive([record], ([state]) => state.approvalMinutes);
+			const deciderUrl = self.derive([record], ([state]) => state.deciderUrl);
+			const deciderModel = self.derive([record], ([state]) => state.deciderModel);
 			return {
 				plane: () => plane,
 				goals: () => goals,
@@ -140,6 +208,8 @@ export default defineFacet((host, self) => {
 				dailyCents: () => dailyCents,
 				throttlePercent: () => throttlePercent,
 				approvalMinutes: () => approvalMinutes,
+				deciderUrl: () => deciderUrl,
+				deciderModel: () => deciderModel,
 				configure: async (patch, ctx) => {
 					const now = await until(record, () => true, ctx);
 					await store.savePolicy(
@@ -155,6 +225,8 @@ export default defineFacet((host, self) => {
 								dailyCents: patch.dailyCents ?? now.dailyCents,
 								throttlePercent: patch.throttlePercent ?? now.throttlePercent,
 								approvalMinutes: patch.approvalMinutes ?? now.approvalMinutes,
+								deciderUrl: patch.deciderUrl ?? now.deciderUrl,
+								deciderModel: patch.deciderModel ?? now.deciderModel,
 							},
 						},
 						ctx,
@@ -169,7 +241,7 @@ export default defineFacet((host, self) => {
 	thingServer(host, JobKind, {
 		making: async ({ thing, workspace }, ctx) => {
 			await (await ctx.get(KernelStore, {})).saveJob(
-				{ job: thing, state: { ...DEFAULT_JOB, plane: workspace } },
+				{ job: thing, state: { ...DEFAULT_JOB, plane: workspace, createdAt: Date.now() } },
 				ctx,
 			);
 		},
@@ -194,6 +266,8 @@ export default defineFacet((host, self) => {
 			const minuteBudget = self.derive([record], ([state]) => state.minuteBudget);
 			const roundBudget = self.derive([record], ([state]) => state.roundBudget);
 			const approvalMinutes = self.derive([record], ([state]) => state.approvalMinutes);
+			const research = self.derive([record], ([state]) => state.research);
+			const createdAt = self.derive([record], ([state]) => state.createdAt);
 			const trigger = self.derive([record], ([state]) => state.trigger);
 			const signal = self.derive([record], ([state]) => state.signal);
 			const session = self.derive([record], ([state]) => state.session);
@@ -212,6 +286,8 @@ export default defineFacet((host, self) => {
 				minuteBudget: () => minuteBudget,
 				roundBudget: () => roundBudget,
 				approvalMinutes: () => approvalMinutes,
+				research: () => research,
+				createdAt: () => createdAt,
 				trigger: () => trigger,
 				signal: () => signal,
 				session: () => session,
@@ -233,6 +309,7 @@ export default defineFacet((host, self) => {
 								minuteBudget: patch.minuteBudget ?? now.minuteBudget,
 								roundBudget: patch.roundBudget ?? now.roundBudget,
 								approvalMinutes: patch.approvalMinutes ?? now.approvalMinutes,
+								research: patch.research ?? now.research,
 								optIn: patch.optIn ?? now.optIn,
 							},
 						},
@@ -294,12 +371,13 @@ export default defineFacet((host, self) => {
 					return null;
 				},
 				history: async (_args, ctx) => {
-					const [runs, receipts, costs, memories, drafts] = await Promise.all([
+					const [runs, receipts, costs, memories, drafts, approvals] = await Promise.all([
 						store.runs({}, ctx),
 						store.receipts({}, ctx),
 						store.costs({}, ctx),
 						store.memories({}, ctx),
 						store.listDrafts({}, ctx),
+						store.approvals({}, ctx),
 					]);
 					return {
 						runs: runs
@@ -345,6 +423,19 @@ export default defineFacet((host, self) => {
 								title: row.state.title,
 								status: row.state.status,
 								at: row.state.createdAt,
+							})),
+						approvals: approvals
+							.filter((row) => row.job === thing)
+							.sort((a, b) => a.requestedAt - b.requestedAt)
+							.map((row) => ({
+								approval: row.approval,
+								action: row.action,
+								target: row.target,
+								risk: row.risk,
+								status: row.status,
+								requestedAt: row.requestedAt,
+								decidedAt: row.decidedAt,
+								expiresAt: row.expiresAt,
 							})),
 					};
 				},
@@ -482,3 +573,6 @@ const sinkAdmit: Admit<typeof OutboxSink, PiRoamPrincipal> = (_params, principal
 
 /** Who the outbox sink's makes are by: the plugin. */
 const SINK_BY = { kind: "plugin", plugin: proactivePlugin.name } as const;
+
+const gateAdmit: Admit<typeof GateSink, PiRoamPrincipal> = (_params, principal) =>
+	constant(principal.kind === "worker" || principal.kind === "server" ? SINK_OK : SINK_NO);

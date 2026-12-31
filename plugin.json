@@ -1,6 +1,6 @@
 {
 	"name": "ekajaya.proactive",
-	"version": "0.14.0",
+	"version": "0.15.0",
 	"description": "Proactive agent kernel in Pi Roam: planes, policy, triggers, inbox, judgement, jobs, dispatch, risk gate, approvals, verification, receipts, memory and outbox drafts",
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"title": "Proactive"

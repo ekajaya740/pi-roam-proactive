@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.15.0] - 2026-12-31
+
+### Added — remaining gap fixes
+
+- Decider settings per plane: Policy gained `deciderUrl` and `deciderModel` (Policy page fields; PolicyDoc v4): when both
+  are set, triage uses that chat-completions endpoint and model for the plane instead of the server env's decider
+  (the API key still comes from `PI_ROAM_PROACTIVE_DECIDER_KEY`). The worker's approval-wait judge reads the same
+  Policy fields (a Policy harness part keeps the endpoint live).
+- Research budget: Job gained `research` and `createdAt` (JobDoc v6); judgments carry `research`; triage ignores
+  research judgments past the plane's `dailyResearch` (reason notes the spent budget). The Job page has a Research
+  checkbox.
+- Approvals ledger and waiting: `GateSink` (remote `ekajaya.proactive.gate-sink`, worker/server only) — the worker
+  gate reports `raised` and `settled`; the server writes the `approvals` row (approval = request id, action = tool,
+  risk = action class, target, status pending → approved / denied / declined / expired / closed, times) and moves the
+  job to `waiting` while an approval is pending (back to `running` when none is). The Job page History lists approvals.
+- Risk classification looks at bash's command: words naming a delete command (rm, rmdir, shred, mkfs, dd, truncate,
+  unlink) or `--hard` are `delete`; `push` / `publish` / `release` or network commands (curl, wget, ssh, scp, rsync)
+  are `spend`; other commands are `write` (`classOfCall`).
+
 ## [0.14.0] - 2026-12-31
 
 ### Added — gap fixes

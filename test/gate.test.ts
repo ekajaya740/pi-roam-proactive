@@ -3,7 +3,7 @@
 // person is shown.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { classOfTool, RISK_RANK, targetOf, withinMandate } from "../gate.ts";
+import { classOfCall, classOfTool, RISK_RANK, targetOf, withinMandate } from "../gate.ts";
 
 it("classes tools: reads are read, delete and spend words their class, and write, edit, bash and unknown tools write", () => {
 	assert.equal(classOfTool("read"), "read");
@@ -38,4 +38,16 @@ it("reads the target a person is shown: a command, a path, a url, a query, else 
 	assert.equal(targetOf({ query: "kernel" }), "kernel");
 	assert.equal(targetOf({ a: 1 }), '{"a":1}');
 	assert.equal(targetOf({ command: "  ", path: "x" }), "x");
+});
+
+it("classes bash by its command words: delete commands, pushes and network commands, else write", () => {
+	assert.equal(classOfCall("bash", { command: "ls -la" }), "write");
+	assert.equal(classOfCall("bash", { command: "npm test" }), "write");
+	assert.equal(classOfCall("bash", { command: "rm -rf build" }), "delete");
+	assert.equal(classOfCall("bash", { command: "git reset --hard HEAD" }), "delete");
+	assert.equal(classOfCall("bash", { command: "git push origin main" }), "spend");
+	assert.equal(classOfCall("bash", { command: "npm publish" }), "spend");
+	assert.equal(classOfCall("bash", { command: "curl https://example.com" }), "spend");
+	assert.equal(classOfCall("read", { path: "x" }), "read");
+	assert.equal(classOfCall("write", { path: "x" }), "write");
 });

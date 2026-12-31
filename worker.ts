@@ -28,8 +28,8 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import { againAll, againWhen, answered, defineTool, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { clampApprovalMinutes, judgeApprovalWait } from "./approval-wait.ts";
-import { JobKind, OutboxSink, type Risk, ToolApproval } from "./contract.ts";
-import { classOfTool, targetOf, withinMandate } from "./gate.ts";
+import { GateSink, JobKind, OutboxSink, PolicyKind, type Risk, ToolApproval } from "./contract.ts";
+import { classOfCall, targetOf, withinMandate } from "./gate.ts";
 import { proactivePlugin } from "./plugin.ts";
 
 /** What the gate asked about in a call's task: the request, and the call's signature (tool and what it touches). */
@@ -47,6 +47,25 @@ type GateJob = { readonly objective: string; readonly risk: Risk; readonly appro
 export default defineFacet((host) => {
 	contribute(host, proactivePlugin.id("gate"), (self) => {
 		const session = self.registry(WorkerRuntime).value.session;
+		// The plane's decider endpoint (its Policy's deciderUrl and deciderModel): read live by the wait judge.
+		let endpoint: { url: string; model: string } | undefined;
+		thingHarness(self, PolicyKind, (things) => {
+			const last = things.at(-1);
+			const read = last === undefined ? undefined : withTicks(last.ref, "read");
+			if (read === undefined) {
+				endpoint = undefined;
+				return {};
+			}
+			const url = read.deciderUrl.value;
+			const model = read.deciderModel.value;
+			endpoint = url.trim() !== "" && model.trim() !== "" ? { url, model } : undefined;
+			return {
+				again: againAll(
+					againWhen([read.deciderUrl], (value) => value),
+					againWhen([read.deciderModel], (value) => value),
+				),
+			};
+		});
 		thingHarness(self, JobKind, (things) => {
 			const readable = things.flatMap((held) => {
 				const read = withTicks(held.ref, "read");
@@ -56,11 +75,15 @@ export default defineFacet((host) => {
 			if (job === undefined) return {};
 			return {
 				hooks: [
-					gate(session, {
-						objective: job.objective.value,
-						risk: job.risk.value,
-						approvalMinutes: job.approvalMinutes.value,
-					}),
+					gate(
+						session,
+						{
+							objective: job.objective.value,
+							risk: job.risk.value,
+							approvalMinutes: job.approvalMinutes.value,
+						},
+						() => endpoint,
+					),
 				],
 				tools: [draftTool(session)],
 				again: againAll(
@@ -75,17 +98,20 @@ export default defineFacet((host) => {
 });
 
 /** The gate on session `session`'s tool calls under `job`'s mandate. */
-function gate(session: SessionId, job: GateJob) {
+function gate(session: SessionId, job: GateJob, judgeEndpoint: () => { url: string; model: string } | undefined) {
 	return hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
-			const action = classOfTool(call.name);
+			const args = (call.arguments ?? {}) as Record<string, unknown>;
+			const action = classOfCall(call.name, args);
 			if (withinMandate(action, job.risk)) {
 				// Decided without an answer (the mandate changed while it waited): the question goes.
 				const asked = await api.memo<Asked>(ASKED, context);
-				if (asked !== undefined) await withdraw(session, asked.request, context);
+				if (asked !== undefined) {
+					await withdraw(session, asked.request, context);
+					await notifySettled(session, asked.request, "closed", context);
+				}
 				return undefined;
 			}
-			const args = (call.arguments ?? {}) as Record<string, unknown>;
 			const target = targetOf(args);
 			const signature = `${call.name}:${target}`;
 			const asked = await api.memo<Asked>(ASKED, context);
@@ -93,23 +119,35 @@ function gate(session: SessionId, job: GateJob) {
 				return { block: "The tool call changed after a person was asked about it." };
 			}
 			const settled = asked === undefined ? undefined : await api.readSignal(RequestSettled, asked.request, context);
-			if (settled?.kind === "value") return approved(settled.value) ? undefined : { block: refusal(settled.value) };
+			if (settled?.kind === "value") {
+				const outcome = approved(settled.value)
+					? "approved"
+					: settled.value.status === "resolved"
+						? "denied"
+						: settled.value.status;
+				if (asked !== undefined) await notifySettled(session, asked.request, outcome, context);
+				return approved(settled.value) ? undefined : { block: refusal(settled.value) };
+			}
 			if (settled?.kind === "expired" && asked !== undefined) {
 				// The deadline this gate gave the request came first: the question goes, and the call is refused.
 				await withdraw(session, asked.request, context);
+				await notifySettled(session, asked.request, "expired", context);
 				return { block: "Nobody approved this action in time." };
 			}
 			// The wait: the job's approvalMinutes, or the minutes a decision model judges when first asked.
 			const waitMinutes =
 				asked === undefined
 					? (
-							await judgeApprovalWait({
-								job: job.objective.slice(0, 200),
-								tool: call.name.slice(0, 200),
-								action,
-								target: target.slice(0, 2000),
-								fallbackMinutes: job.approvalMinutes,
-							})
+							await judgeApprovalWait(
+								{
+									job: job.objective.slice(0, 200),
+									tool: call.name.slice(0, 200),
+									action,
+									target: target.slice(0, 2000),
+									fallbackMinutes: job.approvalMinutes,
+								},
+								judgeEndpoint() === undefined ? {} : { endpoint: judgeEndpoint() },
+							)
 						).minutes
 					: clampApprovalMinutes(job.approvalMinutes);
 			const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
@@ -132,9 +170,17 @@ function gate(session: SessionId, job: GateJob) {
 			if (receipt.status !== "open" && receipt.status !== "resolved") {
 				return { block: refusal({ status: receipt.status }) };
 			}
-			return {
-				sleep: { signals: [RequestSettled.key(receipt.request)], until: Date.now() + waitMinutes * 60_000 },
-			};
+			const deadline = Date.now() + waitMinutes * 60_000;
+			await notifyRaised(
+				session,
+				receipt.request,
+				call.name.slice(0, 200),
+				action,
+				target.slice(0, 2000),
+				deadline,
+				context,
+			);
+			return { sleep: { signals: [RequestSettled.key(receipt.request)], until: deadline } };
 		},
 	});
 }
@@ -189,4 +235,36 @@ function draftTool(session: SessionId) {
 				}, context),
 			),
 	});
+}
+
+/** Tells the server an approval request was raised (best effort: the gate works without it). */
+async function notifyRaised(
+	session: SessionId,
+	request: RequestId,
+	tool: string,
+	action: Risk,
+	target: string,
+	expiresAt: number,
+	context: Context,
+): Promise<void> {
+	try {
+		await chord(async (ctx) => {
+			const sink = await ctx.get(GateSink, {});
+			await sink.raised({ session, request, tool, action, target, expiresAt }, ctx);
+		}, context);
+	} catch {
+		// The approvals ledger link is a nicety; the parked call doesn't depend on it.
+	}
+}
+
+/** Tells the server how an approval request settled (best effort). */
+async function notifySettled(session: SessionId, request: RequestId, outcome: string, context: Context): Promise<void> {
+	try {
+		await chord(async (ctx) => {
+			const sink = await ctx.get(GateSink, {});
+			await sink.settled({ session, request, outcome }, ctx);
+		}, context);
+	} catch {
+		// As above.
+	}
 }

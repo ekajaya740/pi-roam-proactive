@@ -97,6 +97,27 @@ export function httpDecider(options: HttpDeciderOptions): Decider {
 	};
 }
 
+/**
+ * The decider for one plane: its Policy's `deciderUrl` and `deciderModel` when both are set (the API key comes from
+ * `PI_ROAM_PROACTIVE_DECIDER_KEY`), else the fallback (the server env's decider, else rules).
+ */
+export function deciderForPolicy(
+	policy: PolicyState,
+	fallback: Decider,
+	options: { readonly env?: NodeJS.ProcessEnv; readonly fetch?: typeof fetch } = {},
+): Decider {
+	const url = policy.deciderUrl.trim();
+	const model = policy.deciderModel.trim();
+	if (url === "" || model === "") return fallback;
+	const key = (options.env ?? process.env).PI_ROAM_PROACTIVE_DECIDER_KEY?.trim() ?? "";
+	return httpDecider({
+		url,
+		model,
+		...(key === "" ? {} : { apiKey: key }),
+		...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+	});
+}
+
 /** The decider the server starts with: the HTTP model when its URL and model are set in the environment, else rules. */
 export function deciderFromEnv(env: NodeJS.ProcessEnv = process.env, fetchImpl?: typeof fetch): Decider {
 	const url = env.PI_ROAM_PROACTIVE_DECIDER_URL?.trim() ?? "";
@@ -148,8 +169,9 @@ const BY = { kind: "plugin", plugin: proactivePlugin.name } as const;
 export async function triageOnce(
 	host: ServerRuntime["host"],
 	ctx: Context,
-	decider: Decider,
+	baseDecider: Decider,
 	now: number,
+	options: { readonly env?: NodeJS.ProcessEnv; readonly fetch?: typeof fetch } = {},
 ): Promise<void> {
 	await host.root(async (root) => {
 		const store = await root.get(KernelStore, {});
@@ -169,6 +191,7 @@ export async function triageOnce(
 		for (const { state: policy } of policies) {
 			const plane = policy.plane;
 			if (plane === "") continue;
+			const decider = deciderForPolicy(policy, baseDecider, options);
 			const todays = signals.filter((signal) => signal.plane === plane && dayOf(signal.at) === today);
 			let used = todays.filter((signal) => signal.decision === "accept").length;
 			const spentToday =
@@ -187,6 +210,9 @@ export async function triageOnce(
 				.sort((a, b) => a.receivedAt - b.receivedAt || (a.event < b.event ? -1 : 1))
 				.slice(0, BATCH_MAX);
 			if (pending.length === 0) continue;
+			let researchUsed = jobs.filter(
+				(row) => row.state.plane === plane && row.state.research && dayOf(row.state.createdAt) === today,
+			).length;
 			const cards = pending.map((event) => cardOf(event, briefs.get(event.trigger) ?? ""));
 			let decisions: Awaited<ReturnType<Decider["decide"]>>;
 			try {
@@ -211,13 +237,31 @@ export async function triageOnce(
 						economy: 0,
 						reason: "no judgment returned",
 					} as const);
+				// The research budget: past the plane's dailyResearch, research judgments are ignored.
+				let effective = judgment;
+				if (judgment.research === true) {
+					if (researchUsed >= policy.dailyResearch) {
+						effective = {
+							...judgment,
+							decision: "ignore",
+							reason: `${judgment.reason} (daily research budget spent)`,
+						};
+					} else if (effective.decision !== "ignore") {
+						researchUsed += 1;
+					}
+				}
 				const signal = uuidv7();
 				let job = "";
-				if (judgment.decision !== "ignore") {
-					const accepted = judgment.decision === "accept" && policy.mode === "auto" && used < throttleAt;
-					if (judgment.decision === "accept") used += 1;
+				if (effective.decision !== "ignore") {
+					const accepted = effective.decision === "accept" && policy.mode === "auto" && used < throttleAt;
+					if (effective.decision === "accept") used += 1;
 					try {
-						job = await makeJob(things, store, { card, event, judgment, policy, signal, accepted }, root);
+						job = await makeJob(
+							things,
+							store,
+							{ card, event, judgment: effective, policy, signal, accepted, now },
+							root,
+						);
 					} catch (error) {
 						console.error(`ekajaya.proactive: could not make a job for event ${event.event}`, error);
 					}
@@ -230,11 +274,11 @@ export async function triageOnce(
 						profile: TRIAGE_PROFILE.name,
 						profileVersion: TRIAGE_PROFILE.version,
 						model: decider.name,
-						decision: judgment.decision,
-						relevance: judgment.relevance,
-						materiality: judgment.materiality,
-						economy: judgment.economy,
-						reason: judgment.reason,
+						decision: effective.decision,
+						relevance: effective.relevance,
+						materiality: effective.materiality,
+						economy: effective.economy,
+						reason: effective.reason,
 						cents,
 						at: now,
 						job,
@@ -256,13 +300,14 @@ type JobArgs = {
 	readonly policy: PolicyState;
 	readonly signal: string;
 	readonly accepted: boolean;
+	readonly now: number;
 };
 
 /** Makes a Job thing in the plane for one draft/accept judgment and writes its state; answers its id. */
 async function makeJob(
 	things: Reference<typeof Things>,
 	store: Reference<typeof KernelStore>,
-	{ card, event, judgment, policy, signal, accepted }: JobArgs,
+	{ card, event, judgment, policy, signal, accepted, now }: JobArgs,
 	ctx: Context,
 ): Promise<string> {
 	const objective = (judgment.objective ?? "").trim() || fallbackObjective(card.brief, event.payload);
@@ -284,6 +329,8 @@ async function makeJob(
 		risk: judgment.risk ?? "read",
 		tokenBudget: policy.tokensPerJob,
 		approvalMinutes: policy.approvalMinutes,
+		research: judgment.research === true,
+		createdAt: now,
 		trigger: event.trigger,
 		signal,
 	};

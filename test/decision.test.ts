@@ -22,7 +22,7 @@ import { emitEvent } from "../events.ts";
 import { proactivePlugin } from "../plugin.ts";
 import pluginServer from "../server.ts";
 import { KernelStore } from "../store.ts";
-import { deciderFromEnv, httpDecider, triageOnce } from "../triage.ts";
+import { deciderForPolicy, deciderFromEnv, httpDecider, triageOnce } from "../triage.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const BY = { kind: "plugin", plugin: proactivePlugin.name } as const;
@@ -57,7 +57,7 @@ it("parses judgments: clamps scores, reads fences, fills missing cards with igno
 		cardOf({ event: "c", source: "webhook", payload: "z" }, "b"),
 	];
 	const reply =
-		'```json\n{"judgments":[{"event":"a","decision":"accept","relevance":9,"materiality":-2,"economy":3.7,"reason":"  great   match ","objective":"Do the thing","checks":"tests pass","verify":"test -f out.txt","risk":"write"},{"event":"b","decision":"launch","relevance":1,"risk":"nuke"}]}\n```';
+		'```json\n{"judgments":[{"event":"a","decision":"accept","relevance":9,"materiality":-2,"economy":3.7,"reason":"  great   match ","objective":"Do the thing","checks":"tests pass","verify":"test -f out.txt","risk":"write","research":true},{"event":"b","decision":"launch","relevance":1,"risk":"nuke"}]}\n```';
 	const judgments = parseJudgments(reply, cards);
 	assert.deepEqual(judgments[0], {
 		event: "a",
@@ -69,6 +69,7 @@ it("parses judgments: clamps scores, reads fences, fills missing cards with igno
 		objective: "Do the thing",
 		checks: "tests pass",
 		verify: "test -f out.txt",
+		research: true,
 		risk: "write",
 	});
 	assert.deepEqual(judgments[1], {
@@ -375,5 +376,129 @@ it("triage carries the plane's recent finished runs into the decider's context a
 		};
 		await triageOnce(k.host, context, decider, now);
 		assert.deepEqual(seen?.recent, ["Send the report once — done"]);
+	});
+});
+
+it("uses the plane policy's decider endpoint when set (its url and model), else the fallback", async () => {
+	await withServer(async (k) => {
+		const { plane, policy, trigger } = await seed(k);
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const row = (await store.listPolicies({}, ctx)).find((r) => r.policy === policy)!;
+			await store.savePolicy(
+				{
+					policy,
+					state: { ...row.state, deciderUrl: "http://127.0.0.1:1/chat/completions", deciderModel: "small" },
+				},
+				ctx,
+			);
+		}, context);
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const row = (await store.listPolicies({}, ctx)).find((r) => r.policy === policy)!;
+			const fallback = ruleDecider();
+			assert.equal(deciderForPolicy(row.state, fallback).name, "http:small");
+			assert.equal(deciderForPolicy({ ...row.state, deciderUrl: "" }, fallback).name, "rules:v1");
+		}, context);
+		const now = Date.now();
+		await addEvent(k, { plane, trigger, dedupe: "hook:1", payload: "kernel inbox triage plan", now });
+		const fakeFetch = (async () =>
+			new Response(
+				JSON.stringify({
+					choices: [
+						{
+							message: {
+								content: JSON.stringify({
+									judgments: [
+										{
+											event: "",
+											decision: "ignore",
+											relevance: 0,
+											materiality: 0,
+											economy: 0,
+											reason: "http decider used",
+										},
+									],
+								}),
+							},
+						},
+					],
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			)) as typeof fetch;
+		// The card's event id is unknown up front: answer every card by id from the request body.
+		const answeringFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+			const body = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
+			const { cards } = JSON.parse(body.messages[1]!.content) as { cards: { event: string }[] };
+			return new Response(
+				JSON.stringify({
+					choices: [
+						{
+							message: {
+								content: JSON.stringify({
+									judgments: cards.map((card) => ({
+										event: card.event,
+										decision: "ignore",
+										relevance: 0,
+										materiality: 0,
+										economy: 0,
+										reason: "http decider used",
+									})),
+								}),
+							},
+						},
+					],
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			);
+		}) as typeof fetch;
+		void fakeFetch;
+		await triageOnce(k.host, context, ruleDecider(), now, { fetch: answeringFetch });
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const signals = await store.signals({}, ctx);
+			assert.equal(signals.length, 1);
+			assert.equal(signals[0]?.model, "http:small");
+			assert.equal(signals[0]?.reason, "http decider used");
+		}, context);
+	});
+});
+
+it("ignores research judgments past the plane's dailyResearch budget", async () => {
+	await withServer(async (k) => {
+		const { plane, policy, trigger } = await seed(k);
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const row = (await store.listPolicies({}, ctx)).find((r) => r.policy === policy)!;
+			await store.savePolicy({ policy, state: { ...row.state, dailyResearch: 0 } }, ctx);
+		}, context);
+		const now = Date.now();
+		await addEvent(k, { plane, trigger, dedupe: "hook:1", payload: "research this topic", now });
+		const researchDecider: Decider = {
+			name: "fake",
+			async decide(input) {
+				return {
+					judgments: input.cards.map((card) => ({
+						event: card.event,
+						decision: "accept" as const,
+						relevance: 3,
+						materiality: 2,
+						economy: 4,
+						reason: "looks like research",
+						research: true,
+					})),
+					cents: 0,
+				};
+			},
+		};
+		await triageOnce(k.host, context, researchDecider, now);
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const signals = await store.signals({}, ctx);
+			assert.equal(signals.length, 1);
+			assert.equal(signals[0]?.decision, "ignore");
+			assert.match(signals[0]?.reason ?? "", /daily research budget spent/);
+			assert.equal((await store.listJobs({}, ctx)).length, 0);
+		}, context);
 	});
 });

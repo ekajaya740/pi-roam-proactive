@@ -11,10 +11,12 @@ units of work with a mandate, and a ledger records every decision, run, artifact
   Its make brings its fixed Policy thing.
 - `ekajaya.proactive.policy` — a plane's `plane` (its workspace), `goals`, `mode` (`observe`: judge and draft only;
   `auto`: per-job opt-in may run unattended) and budget (`dailyJobs` 50, `dailyResearch` 10, `tokensPerJob` 30000, `dailyCents` 200,
-  `throttlePercent` 80, `approvalMinutes` 15). Configure for an Editor.
+  `throttlePercent` 80, `approvalMinutes` 15) and `deciderUrl` / `deciderModel` (the plane's decision-model endpoint;
+empty = the server env's decider). Configure for an Editor.
 - `ekajaya.proactive.job` — one authorized unit of work: `plane`, `objective`, `checks`, `status` (draft, accepted,
   running, waiting, done, failed, rejected), `optIn`, and its mandate `scope`, `tools`, `risk` (read, draft, write,
-  spend, delete), `tokenBudget`/`minuteBudget`/`roundBudget` and `approvalMinutes` (seeded from the policy's).
+  spend, delete), `tokenBudget`/`minuteBudget`/`roundBudget`, `approvalMinutes` (seeded from the policy's), `research`
+and `createdAt`.
   Configure, Accept and Reject for an Editor; a new job is a draft with a read-only mandate.
 - `ekajaya.proactive.trigger` — a `timer` or a `webhook` to wake from, with `brief`, `everyMinutes`, `enabled`,
   `plane` and `lastFiredAt`.
@@ -180,6 +182,22 @@ A run can put something in the **outbox** instead of doing it: a Draft thing (`e
   figures in `error`.
 - **Retention**: each dispatch pass prunes ledger rows (events, signals, runs, artifacts, approvals, costs, receipts)
   older than 90 days.
+
+## Decisions, research and approvals wiring (0.15.0)
+
+- **Per-plane decider**: `policy.deciderUrl` and `policy.deciderModel` override the server env's decider for that
+  plane's triage (both set → that OpenAI-compatible endpoint with `PI_ROAM_PROACTIVE_DECIDER_KEY` when the endpoint
+  needs a key). The worker's approval-wait judge reads the same Policy fields (falling back to the env).
+- **Research budget**: a judgment's `research` flag (and the Job page's Research checkbox) marks a job; triage ignores
+  research judgments past the plane's `dailyResearch`, appending "(daily research budget spent)" to the reason. Jobs
+  carry `createdAt` so counts are per local day.
+- **Approvals ledger + waiting**: the worker gate tells the server through `GateSink` (`raised` / `settled`). A
+  pending approval writes an `approvals` row (request id, tool, action class, target, status, times) and moves the job
+  to `waiting`; when the last pending approval settles (approved / denied / declined / expired / closed) the job goes
+  back to `running`. The Job page History lists approvals.
+- **bash risk by command**: `classOfCall` (worker gate) reads the command's words: delete commands (rm, rmdir, shred,
+  mkfs, dd, truncate, unlink) or `--hard` → `delete`; `push`/`publish`/`release` or curl/wget/ssh/scp/rsync →
+  `spend`; else `write`.
 
 ## Board feed
 

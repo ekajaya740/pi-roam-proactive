@@ -80,6 +80,10 @@ const policyFields = {
 	throttlePercent: int(),
 	/** Minutes an unanswered approval waits before it expires as a no (a new job takes it as its default). */
 	approvalMinutes: int(),
+	/** The chat-completions endpoint of the plane's decision model ("" = the server env's, else rules). */
+	deciderUrl: str(),
+	/** The model name at `deciderUrl` ("" = the server env's, else rules). */
+	deciderModel: str(),
 };
 
 /** A plane's policy state. */
@@ -98,6 +102,8 @@ export const DEFAULT_POLICY: PolicyState = {
 	dailyCents: 200,
 	throttlePercent: 80,
 	approvalMinutes: DEFAULT_APPROVAL_MINUTES,
+	deciderUrl: "",
+	deciderModel: "",
 };
 
 /** A policy's one view (`ekajaya.proactive.policy`). */
@@ -113,6 +119,8 @@ export const PolicyConfig = obj({
 	dailyCents: opt(int()),
 	throttlePercent: opt(int()),
 	approvalMinutes: opt(int()),
+	deciderUrl: opt(str()),
+	deciderModel: opt(str()),
 });
 
 /** A plane's policy: Configure for an Editor; Read gives the fields. */
@@ -136,6 +144,8 @@ export const PolicyKind = proactivePlugin.thing("policy", {
 				"dailyCents",
 				"throttlePercent",
 				"approvalMinutes",
+				"deciderUrl",
+				"deciderModel",
 			],
 			atLeast: viewer,
 		},
@@ -195,6 +205,10 @@ const jobFields = {
 	roundBudget: int(),
 	/** Minutes an unanswered approval for this job waits before it expires as a no. */
 	approvalMinutes: int(),
+	/** Whether the job is research (counts against the plane's `dailyResearch`). */
+	research: bool(),
+	/** When the job was created, in ms (0 for old documents). */
+	createdAt: int(),
 	/** The trigger that produced it ("" when made by hand). */
 	trigger: str(),
 	/** The signal that produced it ("" when made by hand). */
@@ -224,6 +238,8 @@ export const DEFAULT_JOB: JobState = {
 	minuteBudget: 30,
 	roundBudget: 10,
 	approvalMinutes: DEFAULT_APPROVAL_MINUTES,
+	research: false,
+	createdAt: 0,
 	trigger: "",
 	signal: "",
 	session: "",
@@ -245,6 +261,7 @@ export const JobConfig = obj({
 	minuteBudget: opt(int()),
 	roundBudget: opt(int()),
 	approvalMinutes: opt(int()),
+	research: opt(bool()),
 	optIn: opt(bool()),
 });
 
@@ -281,13 +298,26 @@ export const MemoryInfo = obj({ memory: str(), name: str(), at: int() });
 /** One outbox draft of the job, as the job's history shows it. */
 export const DraftInfo = obj({ draft: str(), kind: str(), title: str(), status: str(), at: int() });
 
-/** A job's history: its runs, receipts, costs, memory notes and drafts, oldest first. */
+/** One approval for an action of the job (its tool call beyond the mandate risk), as the history shows it. */
+export const ApprovalInfo = obj({
+	approval: str(),
+	action: str(),
+	target: str(),
+	risk: str(),
+	status: str(),
+	requestedAt: int(),
+	decidedAt: int(),
+	expiresAt: int(),
+});
+
+/** A job's history: its runs, receipts, costs, memory notes, drafts and approvals, oldest first. */
 export const JobHistory = obj({
 	runs: arr(RunInfo),
 	receipts: arr(ReceiptInfo),
 	costs: arr(CostInfo),
 	memories: arr(MemoryInfo),
 	drafts: arr(DraftInfo),
+	approvals: arr(ApprovalInfo),
 });
 /** A job's history. */
 export type JobHistory = Static<typeof JobHistory>;
@@ -329,6 +359,8 @@ export const JobKind = proactivePlugin.thing("job", {
 				"minuteBudget",
 				"roundBudget",
 				"approvalMinutes",
+				"research",
+				"createdAt",
 				"trigger",
 				"signal",
 				"session",
@@ -548,5 +580,33 @@ export const OutboxSink = proactivePlugin.remote("outbox-sink", {
 			obj({ session: str(), kind: str({ max: 40 }), title: str({ max: 200 }), content: str({ max: 8000 }) }),
 			obj({ outbox: str() }),
 		),
+	},
+});
+
+/**
+ * The gate sink (`ekajaya.proactive.gate-sink`): the door a job session's worker gate reports approvals through. The
+ * server resolves the session's running job, writes the `approvals` ledger row, and moves the job to `waiting` while
+ * an approval is pending (back to `running` once none is). Session worker or server only.
+ */
+export const GateSink = proactivePlugin.remote("gate-sink", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: {
+		/** An approval request was raised for the session's running job. */
+		raised: method(
+			obj({
+				session: str(),
+				request: str(),
+				tool: str({ max: 200 }),
+				action: str({ max: 40 }),
+				target: str({ max: 2000 }),
+				expiresAt: int(),
+			}),
+			obj({}),
+		),
+		/** The approval request settled: approved, denied, declined, expired or closed. */
+		settled: method(obj({ session: str(), request: str(), outcome: str({ max: 40 }) }), obj({})),
 	},
 });

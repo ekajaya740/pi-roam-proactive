@@ -62,6 +62,8 @@ export default defineFacet((_host, self) => {
 					"dailyCents",
 					"throttlePercent",
 					"approvalMinutes",
+					"deciderUrl",
+					"deciderModel",
 				],
 			},
 		],
@@ -90,6 +92,7 @@ export default defineFacet((_host, self) => {
 					"minuteBudget",
 					"roundBudget",
 					"approvalMinutes",
+					"research",
 				],
 			},
 		],
@@ -129,10 +132,31 @@ function PolicyScreen({
 	held,
 }: ThingViewProps<
 	typeof PolicyKind,
-	["goals", "mode", "dailyJobs", "dailyResearch", "tokensPerJob", "dailyCents", "throttlePercent", "approvalMinutes"]
+	[
+		"goals",
+		"mode",
+		"dailyJobs",
+		"dailyResearch",
+		"tokensPerJob",
+		"dailyCents",
+		"throttlePercent",
+		"approvalMinutes",
+		"deciderUrl",
+		"deciderModel",
+	]
 >) {
-	const { goals, mode, dailyJobs, dailyResearch, tokensPerJob, dailyCents, throttlePercent, approvalMinutes } =
-		held.data;
+	const {
+		goals,
+		mode,
+		dailyJobs,
+		dailyResearch,
+		tokensPerJob,
+		dailyCents,
+		throttlePercent,
+		approvalMinutes,
+		deciderUrl,
+		deciderModel,
+	} = held.data;
 	const write = held.can.write;
 	const action = useAction(held);
 	const { t } = useMessages(messages);
@@ -144,6 +168,8 @@ function PolicyScreen({
 	const [nextDailyCents, setNextDailyCents] = useState(String(dailyCents));
 	const [nextThrottlePercent, setNextThrottlePercent] = useState(String(throttlePercent));
 	const [nextApprovalMinutes, setNextApprovalMinutes] = useState(String(approvalMinutes));
+	const [nextDeciderUrl, setNextDeciderUrl] = useState(deciderUrl);
+	const [nextDeciderModel, setNextDeciderModel] = useState(deciderModel);
 	return (
 		<Stack gap="small">
 			<label>
@@ -234,6 +260,24 @@ function PolicyScreen({
 					onChange={(event) => setNextApprovalMinutes(event.target.value)}
 				/>
 			</label>
+			<label>
+				<Text>{t("deciderUrl")}</Text>
+				<input
+					data-policy-decider-url
+					value={nextDeciderUrl}
+					disabled={write === undefined}
+					onChange={(event) => setNextDeciderUrl(event.target.value)}
+				/>
+			</label>
+			<label>
+				<Text>{t("deciderModel")}</Text>
+				<input
+					data-policy-decider-model
+					value={nextDeciderModel}
+					disabled={write === undefined}
+					onChange={(event) => setNextDeciderModel(event.target.value)}
+				/>
+			</label>
 			{write !== undefined && (
 				<Button
 					data-policy-save
@@ -250,6 +294,8 @@ function PolicyScreen({
 									dailyCents: Number(nextDailyCents) || 0,
 									throttlePercent: Number(nextThrottlePercent) || 0,
 									approvalMinutes: Number(nextApprovalMinutes) || 15,
+									deciderUrl: nextDeciderUrl,
+									deciderModel: nextDeciderModel,
 								},
 								ctx,
 							),
@@ -284,6 +330,7 @@ function JobScreen({
 		"minuteBudget",
 		"roundBudget",
 		"approvalMinutes",
+		"research",
 	]
 >) {
 	const {
@@ -301,6 +348,7 @@ function JobScreen({
 		minuteBudget,
 		roundBudget,
 		approvalMinutes,
+		research,
 	} = held.data;
 	const write = held.can.write;
 	const action = useAction(held);
@@ -333,6 +381,7 @@ function JobScreen({
 	const [nextRoundBudget, setNextRoundBudget] = useState(String(roundBudget));
 	const [nextApprovalMinutes, setNextApprovalMinutes] = useState(String(approvalMinutes));
 	const [nextOptIn, setNextOptIn] = useState(optIn);
+	const [nextResearch, setNextResearch] = useState(research);
 	return (
 		<Stack gap="small">
 			<Text>
@@ -453,6 +502,16 @@ function JobScreen({
 			</label>
 			<label>
 				<input
+					data-job-research
+					type="checkbox"
+					checked={nextResearch}
+					disabled={write === undefined}
+					onChange={(event) => setNextResearch(event.target.checked)}
+				/>
+				<Text>{t("research")}</Text>
+			</label>
+			<label>
+				<input
 					data-job-opt-in
 					type="checkbox"
 					checked={nextOptIn}
@@ -484,6 +543,7 @@ function JobScreen({
 										minuteBudget: Number(nextMinuteBudget) || 0,
 										roundBudget: Number(nextRoundBudget) || 0,
 										approvalMinutes: Number(nextApprovalMinutes) || 15,
+										research: nextResearch,
 										optIn: nextOptIn,
 									},
 									ctx,
@@ -597,6 +657,16 @@ function JobScreen({
 									>
 										{draft.title} — {draft.status}
 									</ButtonLink>
+								))}
+							</>
+						)}
+						{history.approvals.length > 0 && (
+							<>
+								<Text>{t("approvals")}</Text>
+								{history.approvals.map((approval) => (
+									<Text key={approval.approval} data-job-approval>
+										{approval.action} · {approval.risk} · {approval.status} — {approval.target.slice(0, 200)}
+									</Text>
 								))}
 							</>
 						)}

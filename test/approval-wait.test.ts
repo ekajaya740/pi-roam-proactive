@@ -88,3 +88,20 @@ it("falls back to the job's minutes when the endpoint fails or answers nonsense"
 		})) as typeof fetch;
 	assert.deepEqual(await judgeApprovalWait(input, { env, fetch: nonsense }), { minutes: 30, judged: false });
 });
+
+it("uses the plane's endpoint when given, over the environment", async () => {
+	let seen = "";
+	const fakeFetch = (async (url: string | URL | Request) => {
+		seen = String(url);
+		return new Response(JSON.stringify({ choices: [{ message: { content: '{"minutes": 9}' } }] }), {
+			status: 200,
+			headers: { "content-type": "application/json" },
+		});
+	}) as typeof fetch;
+	const result = await judgeApprovalWait(
+		{ job: "x", tool: "bash", action: "write", target: "rm", fallbackMinutes: 15 },
+		{ env: {}, fetch: fakeFetch, endpoint: { url: "http://plane-endpoint/v1/chat/completions", model: "m" } },
+	);
+	assert.deepEqual(result, { minutes: 9, judged: true });
+	assert.equal(seen, "http://plane-endpoint/v1/chat/completions");
+});

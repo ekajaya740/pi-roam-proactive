@@ -41,6 +41,8 @@ export type Judgment = {
 	readonly checks?: string;
 	/** A shell command that exits 0 when the job is proven done (draft/accept). */
 	readonly verify?: string;
+	/** Whether the job is research (counts against the plane's dailyResearch). */
+	readonly research?: boolean;
 	/** The highest action class the job may take unattended. */
 	readonly risk?: Risk;
 };
@@ -157,8 +159,8 @@ export function triageSystemPrompt(goals: string, recent: readonly string[] = []
 		"",
 		'Decide for each card: "ignore" (noise or unrelated), "draft" (a plausible job that needs a human yes), or "accept" (a clearly goal-matched job to queue).',
 		"",
-		'Reply with one JSON object and nothing else: {"judgments":[{"event":"<card event id>","decision":"ignore|draft|accept","relevance":0,"materiality":0,"economy":0,"reason":"<one line>","objective":"<one-line job objective>","checks":"<how to prove it done>","verify":"<shell command that exits 0 when it is done>","risk":"read|draft|write|spend|delete"}]}',
-		"Answer every card exactly once, with its event id. objective, checks and verify only when the decision is not ignore; objective starts with a verb. verify is one deterministic shell command when one exists, else omitted. risk is the highest action class the job may take unattended.",
+		'Reply with one JSON object and nothing else: {"judgments":[{"event":"<card event id>","decision":"ignore|draft|accept","relevance":0,"materiality":0,"economy":0,"reason":"<one line>","objective":"<one-line job objective>","checks":"<how to prove it done>","verify":"<shell command that exits 0 when it is done>","risk":"read|draft|write|spend|delete","research":false}]}',
+		"Answer every card exactly once, with its event id. objective, checks, verify and research only when the decision is not ignore; objective starts with a verb. verify is one deterministic shell command when one exists, else omitted. risk is the highest action class the job may take unattended. research is true for research or investigation work (it counts against the plane's research budget).",
 	].join("\n");
 }
 
@@ -207,6 +209,7 @@ export function parseJudgments(raw: string, cards: readonly EventCard[]): Judgme
 		const objective = decision === "ignore" ? undefined : textOf(record.objective, 200);
 		const checks = decision === "ignore" ? undefined : textOf(record.checks, 500);
 		const verify = decision === "ignore" ? undefined : textOf(record.verify, 500);
+		const research = decision === "ignore" ? undefined : record.research === true ? true : undefined;
 		return {
 			event: card.event,
 			decision,
@@ -217,6 +220,7 @@ export function parseJudgments(raw: string, cards: readonly EventCard[]): Judgme
 			...(objective === undefined ? {} : { objective }),
 			...(checks === undefined ? {} : { checks }),
 			...(verify === undefined ? {} : { verify }),
+			...(research === undefined ? {} : { research }),
 			...(risk === undefined ? {} : { risk }),
 		};
 	});

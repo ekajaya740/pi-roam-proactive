@@ -62,12 +62,17 @@ export type WaitJudgeResult = { readonly minutes: number; readonly judged: boole
 /** The wait for one approval: judged by the decision model when its endpoint is set, else the job's minutes. */
 export async function judgeApprovalWait(
 	input: WaitJudgeInput,
-	options: { readonly env?: NodeJS.ProcessEnv; readonly fetch?: typeof fetch } = {},
+	options: {
+		readonly env?: NodeJS.ProcessEnv;
+		readonly fetch?: typeof fetch;
+		/** The plane's decider endpoint and model (the Policy's); none: the env's. */
+		readonly endpoint?: { readonly url: string; readonly model: string };
+	} = {},
 ): Promise<WaitJudgeResult> {
 	const fallback: WaitJudgeResult = { minutes: clampApprovalMinutes(input.fallbackMinutes), judged: false };
 	const env = options.env ?? process.env;
-	const url = env.PI_ROAM_PROACTIVE_DECIDER_URL?.trim() ?? "";
-	const model = env.PI_ROAM_PROACTIVE_DECIDER_MODEL?.trim() ?? "";
+	const url = options.endpoint?.url.trim() ?? env.PI_ROAM_PROACTIVE_DECIDER_URL?.trim() ?? "";
+	const model = options.endpoint?.model.trim() ?? env.PI_ROAM_PROACTIVE_DECIDER_MODEL?.trim() ?? "";
 	if (url === "" || model === "") return fallback;
 	const doFetch = options.fetch ?? fetch;
 	try {

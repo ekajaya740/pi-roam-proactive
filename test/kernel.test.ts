@@ -12,6 +12,7 @@ import {
 	DEFAULT_JOB,
 	DEFAULT_POLICY,
 	DEFAULT_TRIGGER,
+	GateSink,
 	JobKind,
 	Plane,
 	PolicyKind,
@@ -259,6 +260,8 @@ it("migrates older job, policy and trigger documents: missing fields take the de
 		approvalMinutes: 15,
 		verify: "",
 		verifyCwd: "",
+		research: false,
+		createdAt: 0,
 	});
 	const v2Job = { ...oldJob, plane: "p1" };
 	assert.deepEqual(JobDoc.migrate(v2Job, 2, context), {
@@ -266,9 +269,19 @@ it("migrates older job, policy and trigger documents: missing fields take the de
 		approvalMinutes: 15,
 		verify: "",
 		verifyCwd: "",
+		research: false,
+		createdAt: 0,
 	});
 	const v3Job = { ...oldJob, plane: "p1", approvalMinutes: 30 };
-	assert.deepEqual(JobDoc.migrate(v3Job, 3, context), { ...v3Job, verify: "", verifyCwd: "" });
+	assert.deepEqual(JobDoc.migrate(v3Job, 3, context), {
+		...v3Job,
+		verify: "",
+		verifyCwd: "",
+		research: false,
+		createdAt: 0,
+	});
+	const v5Job = { ...oldJob, plane: "p1", approvalMinutes: 30, verify: "", verifyCwd: "" };
+	assert.deepEqual(JobDoc.migrate(v5Job, 5, context), { ...v5Job, research: false, createdAt: 0 });
 	const oldPolicy = {
 		goals: "",
 		mode: "observe",
@@ -282,9 +295,22 @@ it("migrates older job, policy and trigger documents: missing fields take the de
 		...oldPolicy,
 		plane: "",
 		approvalMinutes: 15,
+		deciderUrl: "",
+		deciderModel: "",
 	});
 	const v2Policy = { ...oldPolicy, plane: "p1" };
-	assert.deepEqual(PolicyDoc.migrate(v2Policy, 2, context), { ...v2Policy, approvalMinutes: 15 });
+	assert.deepEqual(PolicyDoc.migrate(v2Policy, 2, context), {
+		...v2Policy,
+		approvalMinutes: 15,
+		deciderUrl: "",
+		deciderModel: "",
+	});
+	const v3Policy = { ...oldPolicy, plane: "p1", approvalMinutes: 30 };
+	assert.deepEqual(PolicyDoc.migrate(v3Policy, 3, context), {
+		...v3Policy,
+		deciderUrl: "",
+		deciderModel: "",
+	});
 	const oldTrigger = { source: "timer", brief: "", everyMinutes: 0, enabled: false };
 	assert.deepEqual(TriggerDoc.migrate(oldTrigger, 1, context), {
 		...oldTrigger,
@@ -368,6 +394,23 @@ it("gives a job's history: its runs, receipts, costs and memory notes, oldest fi
 				ctx,
 			);
 			await store.putMemory({ memory: "m-1", job, plane: k.pi, name: "Memory — History job", at: 20 }, ctx);
+			await store.putApproval(
+				{
+					approval: "ap-1",
+					job,
+					run: "run-1",
+					plane: k.pi,
+					action: "bash",
+					target: "rm x",
+					risk: "write",
+					status: "approved",
+					requestedAt: 12,
+					decidedAt: 13,
+					decidedBy: "",
+					expiresAt: 99,
+				},
+				ctx,
+			);
 			await store.saveDraft(
 				{
 					draft: "d-1",
@@ -396,6 +439,9 @@ it("gives a job's history: its runs, receipts, costs and memory notes, oldest fi
 			assert.equal(history.drafts.length, 1);
 			assert.equal(history.drafts[0]?.title, "A draft");
 			assert.equal(history.drafts[0]?.status, "pending");
+			assert.equal(history.approvals.length, 1);
+			assert.equal(history.approvals[0]?.status, "approved");
+			assert.equal(history.approvals[0]?.target, "rm x");
 		});
 	});
 });
@@ -456,6 +502,58 @@ it("stops an accepted or running job, and retries a stopped, failed or rejected 
 			await until(ref.status!, (value) => value === "accepted", within("accepted after retry", ctx));
 			await until(ref.session!, (value) => value === "", within("session cleared", ctx));
 		});
+	});
+});
+
+it("reports an approval through the gate sink: waiting while pending, running again once settled", async () => {
+	await withKind(JobKind, async (k) => {
+		const job = await k.thingIn(k.pi, "Gated job");
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			await store.saveJob(
+				{ job, state: { ...DEFAULT_JOB, plane: k.pi, objective: "Do", status: "running", session: "s1" } },
+				ctx,
+			);
+			await store.putRun(
+				{
+					run: "r1",
+					job,
+					plane: k.pi,
+					attempt: 1,
+					runner: "persistent",
+					objective: "obj-1",
+					session: "s1",
+					status: "running",
+					startedAt: 1,
+					endedAt: 0,
+					exitCode: 0,
+					error: "",
+					tokensIn: 0,
+					tokensOut: 0,
+					cents: 0,
+				},
+				ctx,
+			);
+			const sink = await ctx.get(GateSink, {});
+			await sink.raised(
+				{ session: "s1", request: "req-1", tool: "bash", action: "write", target: "rm x", expiresAt: 99 },
+				ctx,
+			);
+			assert.equal((await store.listJobs({}, ctx))[0]?.state.status, "waiting");
+			const approvals = await store.approvals({}, ctx);
+			assert.equal(approvals.length, 1);
+			assert.equal(approvals[0]?.approval, "req-1");
+			assert.equal(approvals[0]?.status, "pending");
+			assert.equal(approvals[0]?.job, job);
+			assert.equal(approvals[0]?.run, "r1");
+			assert.equal(approvals[0]?.action, "bash");
+			assert.equal(approvals[0]?.risk, "write");
+			await sink.settled({ session: "s1", request: "req-1", outcome: "approved" }, ctx);
+			const after = await store.approvals({}, ctx);
+			assert.equal(after[0]?.status, "approved");
+			assert.ok((after[0]?.decidedAt ?? 0) > 0);
+			assert.equal((await store.listJobs({}, ctx))[0]?.state.status, "running");
+		}, context);
 	});
 });
 

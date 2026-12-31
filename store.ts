@@ -33,13 +33,12 @@ import { proactivePlugin } from "./plugin.ts";
 // read the same record; a document's first write is its make.
 
 /**
- * One plane's policy, by its Policy thing's id. Version 2 added `plane` (the workspace the policy belongs to); version
- * 3 adds `approvalMinutes` (how long an unanswered approval waits). An older document reads with the defaults for
- * the fields it lacks (`plane: ""`, `approvalMinutes: 15`).
+ * One plane's policy, by its Policy thing's id. Version 2 added `plane`; version 3 `approvalMinutes`; version 4
+ * `deciderUrl` and `deciderModel`. An older document reads with the defaults for the fields it lacks.
  */
 export const PolicyDoc = proactivePlugin.document("policy-state", {
 	schema: PolicyState,
-	version: 3,
+	version: 4,
 	keyed: true,
 	persist: true,
 	initial: () => ({ ...DEFAULT_POLICY }),
@@ -48,13 +47,13 @@ export const PolicyDoc = proactivePlugin.document("policy-state", {
 });
 
 /**
- * One job's state, by its thing's id. Version 2 added `plane` (the workspace the job lives in); version 3
- * `approvalMinutes`; version 4 `verify` and `verifyCwd`; version 5 adds the `stopped` status. An older document reads
- * with the defaults for the fields it lacks.
+ * One job's state, by its thing's id. Version 2 added `plane`; version 3 `approvalMinutes`; version 4 `verify` and
+ * `verifyCwd`; version 5 the `stopped` status; version 6 `research` and `createdAt`. An older document reads with the
+ * defaults for the fields it lacks.
  */
 export const JobDoc = proactivePlugin.document("job-state", {
 	schema: JobState,
-	version: 5,
+	version: 6,
 	keyed: true,
 	persist: true,
 	initial: () => ({ ...DEFAULT_JOB }),
@@ -469,6 +468,8 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 						draft.dailyCents = state.dailyCents;
 						draft.throttlePercent = state.throttlePercent;
 						draft.approvalMinutes = state.approvalMinutes;
+						draft.deciderUrl = state.deciderUrl;
+						draft.deciderModel = state.deciderModel;
 						return null;
 					},
 					ctx,
@@ -491,6 +492,8 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 						draft.minuteBudget = state.minuteBudget;
 						draft.roundBudget = state.roundBudget;
 						draft.approvalMinutes = state.approvalMinutes;
+						draft.research = state.research;
+						draft.createdAt = state.createdAt;
 						draft.trigger = state.trigger;
 						draft.signal = state.signal;
 						draft.session = state.session;
