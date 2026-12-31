@@ -110,6 +110,8 @@ export default defineFacet((host, self) => {
 			const plane = self.derive([record], ([state]) => state.plane);
 			const objective = self.derive([record], ([state]) => state.objective);
 			const checks = self.derive([record], ([state]) => state.checks);
+			const verify = self.derive([record], ([state]) => state.verify);
+			const verifyCwd = self.derive([record], ([state]) => state.verifyCwd);
 			const status = self.derive([record], ([state]) => state.status);
 			const optIn = self.derive([record], ([state]) => state.optIn);
 			const scope = self.derive([record], ([state]) => state.scope);
@@ -126,6 +128,8 @@ export default defineFacet((host, self) => {
 				plane: () => plane,
 				objective: () => objective,
 				checks: () => checks,
+				verify: () => verify,
+				verifyCwd: () => verifyCwd,
 				status: () => status,
 				optIn: () => optIn,
 				scope: () => scope,
@@ -147,6 +151,8 @@ export default defineFacet((host, self) => {
 								...now,
 								objective: patch.objective ?? now.objective,
 								checks: patch.checks ?? now.checks,
+								verify: patch.verify ?? now.verify,
+								verifyCwd: patch.verifyCwd ?? now.verifyCwd,
 								scope: patch.scope ?? now.scope,
 								tools: patch.tools ?? now.tools,
 								risk: patch.risk ?? now.risk,

@@ -117,6 +117,22 @@ may take unattended. In a job's session, the plugin's worker facet watches the s
 - **Outbox** (drafts for a human to release) is not built yet: it waits on the first jobs that produce drafts
   (email/calendar drafts). The `approvals` ledger table stays reserved for server-side approval records.
 
+## Verification, receipts and memory (0.10.0)
+
+- **Verify command**: a job has `verify` (a shell command that exits 0 when the job is proven done) and `verifyCwd`
+  (its folder), both editable on the Job page and proposed by the decider as `verify` in its judgment. Dispatch passes
+  them into the persistent objective, whose gate runs the command with `sh -c` (30 s timeout): exit 0 closes the run
+  `done`; non-zero pauses it `verify-failed` with the output tail, and the job fails with that error. A job with no
+  `verify` closes when the agent says done; its receipt records `verified: false`.
+- **Cost**: when a run ends, the kernel reads `SessionSpend` for the job's session, sums the conversations' costs into
+  cents, writes a `costs` row and puts the cents on the Run row (tokens stay 0: `SessionSpend` exposes dollars only).
+- **Receipt**: every finished run writes a `receipts` row — `outcome` (`done`, `verify-failed`, `round-limit`, …),
+  `verified`, `verify`, `error`, `cents`, `at`.
+- **Memory**: every finished run writes a Markdown document in the plane, `Memory — <objective first line>`: the job,
+  the decision that made it (from the signal: decision, reason, relevance, materiality, economy), the outcome, the
+  verify result, the cost, the run and the session. A missing documents plugin or worker loses that note only.
+- The triage daily cents budget counts the `costs` ledger as well as signal cents.
+
 ## Board feed
 
 `GET /x/ekajaya.proactive/board` answers this plugin's jobs as a board feed (version 1), for `ekajaya.kanban` or any
@@ -127,7 +143,8 @@ contract is the JSON alone (see `board.ts`).
 
 ## Still to come
 
-- Phase 5–6 — deterministic verification, receipts, cost from session spend, memory; the pages and the outbox.
+- Phase 6 — pages and the outbox: a jobs/approvals surface beyond the Kanban board, and draft release when the first
+  draft-producing jobs (email/calendar) exist. Journal/Second Brain sync of the memory notes is a later add.
 
 ## Develop
 

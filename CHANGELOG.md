@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.0] - 2026-12-31
+
+### Added — verification, receipts and memory (Phase 5)
+
+- Job fields `verify` (a shell command, `sh -c`; exit 0 = done) and `verifyCwd` (its folder), both editable on the
+  Job page; dispatch passes them to the persistent objective, so a run closes `done` only when the verify command
+  exits 0 (otherwise the engine pauses `verify-failed` with the output tail and the job fails with it). The decider
+  may propose `verify` in a judgment; rules do not.
+- `recordOutcome` on every run end (done or failed): reads the session's `SessionSpend` into cents, writes a `costs`
+  row, closes the Run row (status, endedAt, error, cents), writes a `receipts` row (outcome, verified, verify, error,
+  cents, at) and a memory note — a Markdown document in the plane, `Memory — <objective>`, holding the job, the
+  decision that made it (from the signal), the outcome, the verify result, the cost and the run/session.
+- New ledger table `receipts`; the triage daily cents budget now counts `costs` too.
+- `job` state document moves to version 4 (migrating older docs with the defaults).
+
 ## [0.9.0] - 2026-12-31
 
 ### Changed — the approval wait is configurable and judged

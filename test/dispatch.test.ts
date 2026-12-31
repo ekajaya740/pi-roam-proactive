@@ -40,6 +40,8 @@ it("dispatches an accepted job: opens a session, opens the objective, records th
 			minuteBudget: 12,
 			risk: "draft",
 			optIn: true,
+			verify: "test -f done",
+			verifyCwd: "/tmp/work",
 		});
 		const opened: Parameters<Runner["open"]>[0][] = [];
 		const runner: Runner = {
@@ -67,8 +69,8 @@ it("dispatches an accepted job: opens a session, opens the objective, records th
 				session: "session-1",
 				maxRounds: 4,
 				maxMinutes: 12,
-				verify: "",
-				cwd: "",
+				verify: "test -f done",
+				cwd: "/tmp/work",
 			},
 		]);
 		await k.host.root(async (ctx) => {
@@ -134,6 +136,15 @@ it("closes a running job when the engine reports done, and fails it on a pause w
 			const failedRun = runs.find((row) => row.job === failedJob)!;
 			assert.equal(failedRun.status, "failed");
 			assert.equal(failedRun.error, "round-limit");
+			const receipts = await store.receipts({}, ctx);
+			assert.equal(receipts.length, 2);
+			const doneReceipt = receipts.find((row) => row.job === doneJob)!;
+			assert.equal(doneReceipt.outcome, "done");
+			assert.equal(doneReceipt.verified, false);
+			assert.equal(doneReceipt.at, 2000);
+			const failedReceipt = receipts.find((row) => row.job === failedJob)!;
+			assert.equal(failedReceipt.outcome, "round-limit");
+			assert.equal(failedReceipt.error, "round-limit");
 		}, context);
 	});
 });

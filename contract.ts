@@ -158,8 +158,12 @@ const jobFields = {
 	plane: str(),
 	/** What the job is for, in one or more lines. */
 	objective: str(),
-	/** How it is proven done: a command or checks description. */
+	/** How it is proven done, in words: the checks a person reads. */
 	checks: str(),
+	/** The shell command that proves the job done (persistent runs it with `sh -c`, exit 0 = done; "" = none). */
+	verify: str(),
+	/** The folder the verify command runs in ("" = the server's working folder). */
+	verifyCwd: str(),
 	/** Where it is in its life (see `JOB_STATUSES`). */
 	status: JobStatus,
 	/** Allowed to run unattended when the plane's mode is auto. */
@@ -196,6 +200,8 @@ export const DEFAULT_JOB: JobState = {
 	plane: "",
 	objective: "",
 	checks: "",
+	verify: "",
+	verifyCwd: "",
 	status: "draft",
 	optIn: false,
 	scope: "",
@@ -217,6 +223,8 @@ export const JobView = proactivePlugin.view("job");
 export const JobConfig = obj({
 	objective: opt(str()),
 	checks: opt(str()),
+	verify: opt(str()),
+	verifyCwd: opt(str()),
 	scope: opt(str()),
 	tools: opt(arr(str())),
 	risk: opt(Risk),
@@ -247,6 +255,8 @@ export const JobKind = proactivePlugin.thing("job", {
 				"plane",
 				"objective",
 				"checks",
+				"verify",
+				"verifyCwd",
 				"status",
 				"optIn",
 				"scope",

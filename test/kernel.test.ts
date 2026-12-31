@@ -244,9 +244,22 @@ it("migrates older job, policy and trigger documents: missing fields take the de
 		signal: "",
 		session: "",
 	};
-	assert.deepEqual(JobDoc.migrate(oldJob, 1, context), { ...oldJob, plane: "", approvalMinutes: 15 });
+	assert.deepEqual(JobDoc.migrate(oldJob, 1, context), {
+		...oldJob,
+		plane: "",
+		approvalMinutes: 15,
+		verify: "",
+		verifyCwd: "",
+	});
 	const v2Job = { ...oldJob, plane: "p1" };
-	assert.deepEqual(JobDoc.migrate(v2Job, 2, context), { ...v2Job, approvalMinutes: 15 });
+	assert.deepEqual(JobDoc.migrate(v2Job, 2, context), {
+		...v2Job,
+		approvalMinutes: 15,
+		verify: "",
+		verifyCwd: "",
+	});
+	const v3Job = { ...oldJob, plane: "p1", approvalMinutes: 30 };
+	assert.deepEqual(JobDoc.migrate(v3Job, 3, context), { ...v3Job, verify: "", verifyCwd: "" });
 	const oldPolicy = {
 		goals: "",
 		mode: "observe",

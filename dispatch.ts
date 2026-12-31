@@ -16,6 +16,7 @@ import { makeWorkspace, ServerRuntime, Things } from "@earendil-works/pi-roam/v1
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { JobState } from "./contract.ts";
 import { proactivePlugin } from "./plugin.ts";
+import { recordOutcome } from "./receipts.ts";
 import { persistentRunner, type Runner, RunnerUnavailable } from "./runner.ts";
 import { KernelStore, type RunRow } from "./store.ts";
 
@@ -94,7 +95,7 @@ export async function dispatchOnce(
 				await dispatchJob(things, store, runner, openSession, { job, state }, attempt, now, root);
 			} else if (state.status === "running") {
 				const run = runs.find((row) => row.job === job && row.status === "running");
-				if (run !== undefined) await pollRun(store, runner, { job, state, run }, now, root);
+				if (run !== undefined) await pollRun(things, store, runner, { job, state, run }, now, root);
 			}
 		}
 	}, ctx);
@@ -127,8 +128,8 @@ async function dispatchJob(
 			session,
 			maxRounds: state.roundBudget,
 			maxMinutes: state.minuteBudget,
-			verify: "",
-			cwd: "",
+			verify: state.verify,
+			cwd: state.verifyCwd,
 		});
 		objective = opened.objective;
 		await store.saveJob({ job, state: { ...state, status: "running", session } }, ctx);
@@ -185,6 +186,7 @@ async function dispatchJob(
 
 /** Reads one running job's run state: done closes the job; a pause or stop fails it with the engine's reason. */
 async function pollRun(
+	things: Reference<typeof Things>,
 	store: Reference<typeof KernelStore>,
 	runner: Runner,
 	{ job, state, run }: JobRef & { readonly run: RunRow },
@@ -205,13 +207,14 @@ async function pollRun(
 	if (status.status === "running") return;
 	if (status.status === "done") {
 		await store.saveJob({ job, state: { ...state, status: "done" } }, ctx);
-		await store.putRun({ ...run, status: "done", endedAt: now }, ctx);
+		await recordOutcome(things, store, { job, state, run, outcome: "done", error: "", now }, ctx);
 		return;
 	}
+	const outcome = status.pauseReason !== "" ? status.pauseReason : status.status !== "" ? status.status : "ended";
 	const error =
 		status.lastError !== "" ? status.lastError : status.pauseReason !== "" ? status.pauseReason : status.status;
 	await store.saveJob({ job, state: { ...state, status: "failed" } }, ctx);
-	await store.putRun({ ...run, status: "failed", endedAt: now, error }, ctx);
+	await recordOutcome(things, store, { job, state, run, outcome, error, now }, ctx);
 }
 
 function messageOf(error: unknown): string {

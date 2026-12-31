@@ -48,7 +48,7 @@ it("parses judgments: clamps scores, reads fences, fills missing cards with igno
 		cardOf({ event: "c", source: "webhook", payload: "z" }, "b"),
 	];
 	const reply =
-		'```json\n{"judgments":[{"event":"a","decision":"accept","relevance":9,"materiality":-2,"economy":3.7,"reason":"  great   match ","objective":"Do the thing","checks":"tests pass","risk":"write"},{"event":"b","decision":"launch","relevance":1,"risk":"nuke"}]}\n```';
+		'```json\n{"judgments":[{"event":"a","decision":"accept","relevance":9,"materiality":-2,"economy":3.7,"reason":"  great   match ","objective":"Do the thing","checks":"tests pass","verify":"test -f out.txt","risk":"write"},{"event":"b","decision":"launch","relevance":1,"risk":"nuke"}]}\n```';
 	const judgments = parseJudgments(reply, cards);
 	assert.deepEqual(judgments[0], {
 		event: "a",
@@ -59,6 +59,7 @@ it("parses judgments: clamps scores, reads fences, fills missing cards with igno
 		reason: "great match",
 		objective: "Do the thing",
 		checks: "tests pass",
+		verify: "test -f out.txt",
 		risk: "write",
 	});
 	assert.deepEqual(judgments[1], {

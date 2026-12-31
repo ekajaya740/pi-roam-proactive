@@ -58,6 +58,8 @@ export default defineFacet((_host, self) => {
 				read: [
 					"objective",
 					"checks",
+					"verify",
+					"verifyCwd",
 					"status",
 					"optIn",
 					"scope",
@@ -236,6 +238,8 @@ function JobScreen({
 	[
 		"objective",
 		"checks",
+		"verify",
+		"verifyCwd",
 		"status",
 		"optIn",
 		"scope",
@@ -250,6 +254,8 @@ function JobScreen({
 	const {
 		objective,
 		checks,
+		verify,
+		verifyCwd,
 		status,
 		optIn,
 		scope,
@@ -265,6 +271,8 @@ function JobScreen({
 	const { t } = useMessages(messages);
 	const [nextObjective, setNextObjective] = useState(objective);
 	const [nextChecks, setNextChecks] = useState(checks);
+	const [nextVerify, setNextVerify] = useState(verify);
+	const [nextVerifyCwd, setNextVerifyCwd] = useState(verifyCwd);
 	const [nextScope, setNextScope] = useState(scope);
 	const [nextTools, setNextTools] = useState(tools.join(", "));
 	const [nextRisk, setNextRisk] = useState(risk);
@@ -294,6 +302,24 @@ function JobScreen({
 					value={nextChecks}
 					disabled={write === undefined}
 					onChange={(event) => setNextChecks(event.target.value)}
+				/>
+			</label>
+			<label>
+				<Text>{t("verify")}</Text>
+				<input
+					data-job-verify
+					value={nextVerify}
+					disabled={write === undefined}
+					onChange={(event) => setNextVerify(event.target.value)}
+				/>
+			</label>
+			<label>
+				<Text>{t("verifyCwd")}</Text>
+				<input
+					data-job-verify-cwd
+					value={nextVerifyCwd}
+					disabled={write === undefined}
+					onChange={(event) => setNextVerifyCwd(event.target.value)}
 				/>
 			</label>
 			<label>
@@ -394,6 +420,8 @@ function JobScreen({
 									{
 										objective: nextObjective,
 										checks: nextChecks,
+										verify: nextVerify,
+										verifyCwd: nextVerifyCwd,
 										scope: nextScope,
 										tools: nextTools
 											.split(",")

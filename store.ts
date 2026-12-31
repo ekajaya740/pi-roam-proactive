@@ -45,12 +45,13 @@ export const PolicyDoc = proactivePlugin.document("policy-state", {
 });
 
 /**
- * One job's state, by its thing's id. Version 2 added `plane` (the workspace the job lives in); version 3 adds
- * `approvalMinutes`. An older document reads with the defaults for the fields it lacks.
+ * One job's state, by its thing's id. Version 2 added `plane` (the workspace the job lives in); version 3
+ * `approvalMinutes`; version 4 `verify` and `verifyCwd`. An older document reads with the defaults for the fields it
+ * lacks.
  */
 export const JobDoc = proactivePlugin.document("job-state", {
 	schema: JobState,
-	version: 3,
+	version: 4,
 	keyed: true,
 	persist: true,
 	initial: () => ({ ...DEFAULT_JOB }),
@@ -165,6 +166,22 @@ export const ApprovalRow = obj({
 /** A human yes for one action a job may take. */
 export type ApprovalRow = Static<typeof ApprovalRow>;
 
+/** A finished run's receipt: what came of it, whether its verify command passed, its cost. */
+export const ReceiptRow = obj({
+	receipt: str(),
+	job: str(),
+	run: str(),
+	plane: str(),
+	outcome: str(),
+	verified: bool(),
+	verify: str(),
+	error: str(),
+	cents: int(),
+	at: int(),
+});
+/** A finished run's receipt. */
+export type ReceiptRow = Static<typeof ReceiptRow>;
+
 /** One entry of a job's cost ledger: tokens and cents spent. */
 export const CostRow = obj({
 	cost: str(),
@@ -274,6 +291,24 @@ const Approvals = proactivePlugin.table("approvals", {
 	key: ["approval"],
 });
 
+/** One receipt per row, keyed by its id. */
+const Receipts = proactivePlugin.table("receipts", {
+	version: 1,
+	columns: {
+		receipt: str(),
+		job: str(),
+		run: str(),
+		plane: str(),
+		outcome: str(),
+		verified: bool(),
+		verify: str(),
+		error: str(),
+		cents: int(),
+		at: int(),
+	},
+	key: ["receipt"],
+});
+
 /** One cost entry per row, keyed by its id. */
 const Costs = proactivePlugin.table("costs", {
 	version: 1,
@@ -349,6 +384,10 @@ export const KernelStore = proactivePlugin.local("kernel", {
 		putCost: method(CostRow),
 		/** Every cost entry. */
 		costs: method(obj({}), arr(CostRow)),
+		/** Records one finished run's receipt. */
+		putReceipt: method(ReceiptRow),
+		/** Every receipt. */
+		receipts: method(obj({}), arr(ReceiptRow)),
 	},
 });
 
@@ -364,6 +403,7 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 		const artifacts = self.table(Artifacts);
 		const approvals = self.table(Approvals);
 		const costs = self.table(Costs);
+		const receipts = self.table(Receipts);
 		return {
 			policies,
 			jobs,
@@ -392,6 +432,8 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 						draft.plane = state.plane;
 						draft.objective = state.objective;
 						draft.checks = state.checks;
+						draft.verify = state.verify;
+						draft.verifyCwd = state.verifyCwd;
 						draft.status = state.status;
 						draft.optIn = state.optIn;
 						draft.scope = state.scope;
@@ -515,6 +557,12 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				}, ctx),
 			costs: (_args, ctx) => self.tx(async (tx) => (await tx.page(costs, query(Costs), 1000)).items, ctx),
+			putReceipt: (row, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(receipts, row);
+					return null;
+				}, ctx),
+			receipts: (_args, ctx) => self.tx(async (tx) => (await tx.page(receipts, query(Receipts), 1000)).items, ctx),
 		};
 	});
 }

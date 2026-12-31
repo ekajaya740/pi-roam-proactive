@@ -155,6 +155,7 @@ export async function triageOnce(
 		const triggers = await store.listTriggers({}, root);
 		const events = await store.events({}, root);
 		const signals = await store.signals({}, root);
+		const costs = await store.costs({}, root);
 		if (policies.length === 0 || events.length === 0) return;
 		const triaged = new Set(signals.map((signal) => signal.event));
 		const briefs = new Map(triggers.map((row) => [row.trigger, row.state.brief]));
@@ -164,7 +165,11 @@ export async function triageOnce(
 			if (plane === "") continue;
 			const todays = signals.filter((signal) => signal.plane === plane && dayOf(signal.at) === today);
 			let used = todays.filter((signal) => signal.decision === "accept").length;
-			const spentToday = todays.reduce((sum, signal) => sum + signal.cents, 0);
+			const spentToday =
+				todays.reduce((sum, signal) => sum + signal.cents, 0) +
+				costs
+					.filter((cost) => cost.plane === plane && dayOf(cost.at) === today)
+					.reduce((sum, cost) => sum + cost.cents, 0);
 			if (used >= policy.dailyJobs || spentToday >= policy.dailyCents) continue;
 			const pending = events
 				.filter((event) => event.plane === plane && !triaged.has(event.event))
@@ -262,6 +267,7 @@ async function makeJob(
 		plane: policy.plane,
 		objective,
 		checks: (judgment.checks ?? "").trim(),
+		verify: (judgment.verify ?? "").trim(),
 		status: accepted ? "accepted" : "draft",
 		optIn: accepted,
 		risk: judgment.risk ?? "read",

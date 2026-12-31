@@ -37,8 +37,10 @@ export type Judgment = {
 	readonly reason: string;
 	/** A one-line job objective the decider proposes (draft/accept). */
 	readonly objective?: string;
-	/** How the job is proven done (draft/accept). */
+	/** How the job is proven done, in words (draft/accept). */
 	readonly checks?: string;
+	/** A shell command that exits 0 when the job is proven done (draft/accept). */
+	readonly verify?: string;
 	/** The highest action class the job may take unattended. */
 	readonly risk?: Risk;
 };
@@ -144,8 +146,8 @@ export function triageSystemPrompt(goals: string): string {
 		"",
 		'Decide for each card: "ignore" (noise or unrelated), "draft" (a plausible job that needs a human yes), or "accept" (a clearly goal-matched job to queue).',
 		"",
-		'Reply with one JSON object and nothing else: {"judgments":[{"event":"<card event id>","decision":"ignore|draft|accept","relevance":0,"materiality":0,"economy":0,"reason":"<one line>","objective":"<one-line job objective>","checks":"<how to prove it done>","risk":"read|draft|write|spend|delete"}]}',
-		"Answer every card exactly once, with its event id. objective and checks only when the decision is not ignore; objective starts with a verb. risk is the highest action class the job may take unattended.",
+		'Reply with one JSON object and nothing else: {"judgments":[{"event":"<card event id>","decision":"ignore|draft|accept","relevance":0,"materiality":0,"economy":0,"reason":"<one line>","objective":"<one-line job objective>","checks":"<how to prove it done>","verify":"<shell command that exits 0 when it is done>","risk":"read|draft|write|spend|delete"}]}',
+		"Answer every card exactly once, with its event id. objective, checks and verify only when the decision is not ignore; objective starts with a verb. verify is one deterministic shell command when one exists, else omitted. risk is the highest action class the job may take unattended.",
 	].join("\n");
 }
 
@@ -193,6 +195,7 @@ export function parseJudgments(raw: string, cards: readonly EventCard[]): Judgme
 				: undefined;
 		const objective = decision === "ignore" ? undefined : textOf(record.objective, 200);
 		const checks = decision === "ignore" ? undefined : textOf(record.checks, 500);
+		const verify = decision === "ignore" ? undefined : textOf(record.verify, 500);
 		return {
 			event: card.event,
 			decision,
@@ -202,6 +205,7 @@ export function parseJudgments(raw: string, cards: readonly EventCard[]): Judgme
 			reason: (textOf(record.reason, 500) ?? "").replace(/\s+/g, " "),
 			...(objective === undefined ? {} : { objective }),
 			...(checks === undefined ? {} : { checks }),
+			...(verify === undefined ? {} : { verify }),
 			...(risk === undefined ? {} : { risk }),
 		};
 	});
