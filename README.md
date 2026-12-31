@@ -137,6 +137,18 @@ may take unattended. In a job's session, the plugin's worker facet watches the s
   <outcome>`) into the decider's context, so the judgment sees what was already done and doesn't repeat it.
 - The triage daily cents budget counts the `costs` ledger as well as signal cents.
 
+## The surfaces (0.12.0)
+
+- **Job page**: besides its fields, Save, Accept/Reject, it shows the job's **History** — runs (attempt, status, cents,
+  error), receipts (outcome, verified, cents, time), costs (count and total) and links to its memory notes. The page
+  reads it through the Job kind's `history` method (granted by the Read tick).
+- **Plane overview** (`ekajaya.proactive.plane`'s view): the plane's jobs — each a link to the job, with its status,
+  risk and opt-in — and its triggers, each a link to its page.
+- **Approvals** stay in Pi's own surfaces: the request card under the parked tool call and the Inbox. There is no
+  second approvals page; the Inbox is the queue.
+- **Outbox**: still parked until a draft-producing job exists (nothing drafts yet). The `memories` ledger table links
+  each finished run's memory document to its job.
+
 ## Board feed
 
 `GET /x/ekajaya.proactive/board` answers this plugin's jobs as a board feed (version 1), for `ekajaya.kanban` or any
@@ -147,8 +159,8 @@ contract is the JSON alone (see `board.ts`).
 
 ## Still to come
 
-- Phase 6 — pages and the outbox: a jobs/approvals surface beyond the Kanban board, and draft release when the first
-  draft-producing jobs (email/calendar) exist.
+- The outbox / draft-release, with the first draft-producing jobs (email/calendar); and the implementation jobs from
+  the Notion plan (first jobs, observe pilot).
 
 ## Develop
 

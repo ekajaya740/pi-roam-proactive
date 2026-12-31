@@ -284,6 +284,65 @@ it("migrates older job, policy and trigger documents: missing fields take the de
 	});
 });
 
+it("gives a job's history: its runs, receipts, costs and memory notes, oldest first", async () => {
+	await withKind(JobKind, async (k) => {
+		const ann = await k.person("Ann");
+		const job = await k.thingIn(k.pi, "History job");
+		await k.role(k.pi, job, { kind: "person", person: ann.person }, "viewer");
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const run = {
+				run: "run-1",
+				job,
+				plane: k.pi,
+				attempt: 1,
+				runner: "persistent",
+				objective: "obj-1",
+				session: "s1",
+				status: "done",
+				startedAt: 10,
+				endedAt: 20,
+				exitCode: 0,
+				error: "",
+				tokensIn: 0,
+				tokensOut: 0,
+				cents: 3,
+			};
+			await store.putRun(run, ctx);
+			await store.putReceipt(
+				{
+					receipt: "rec-1",
+					job,
+					run: "run-1",
+					plane: k.pi,
+					outcome: "done",
+					verified: true,
+					verify: "true",
+					error: "",
+					cents: 3,
+					at: 20,
+				},
+				ctx,
+			);
+			await store.putCost(
+				{ cost: "c-1", job, run: "run-1", plane: k.pi, tokensIn: 0, tokensOut: 0, cents: 3, at: 20 },
+				ctx,
+			);
+			await store.putMemory({ memory: "m-1", job, plane: k.pi, name: "Memory — History job", at: 20 }, ctx);
+		}, context);
+		await k.holding(ann, k.pi, job, async (ref, ctx) => {
+			const history = await ref.history!({}, ctx);
+			assert.equal(history.runs.length, 1);
+			assert.equal(history.runs[0]?.status, "done");
+			assert.equal(history.runs[0]?.cents, 3);
+			assert.equal(history.receipts[0]?.verified, true);
+			assert.equal(history.receipts[0]?.outcome, "done");
+			assert.equal(history.costs[0]?.cents, 3);
+			assert.equal(history.memories[0]?.name, "Memory — History job");
+		});
+	});
+});
+
 it("registers its kinds under the plugin's names", () => {
 	assert.equal(Plane.name, "ekajaya.proactive.plane");
 	assert.equal(PolicyKind.name, "ekajaya.proactive.policy");

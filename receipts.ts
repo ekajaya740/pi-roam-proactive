@@ -160,7 +160,7 @@ export async function recordOutcome(
 		});
 		const line = state.objective.trim().split("\n")[0]?.trim() ?? "";
 		const name = `Memory — ${line === "" ? "job" : line.slice(0, 80)}`;
-		await makeThing(
+		const memory = await makeThing(
 			things,
 			DocumentKind,
 			{
@@ -171,6 +171,7 @@ export async function recordOutcome(
 			},
 			root,
 		);
+		await store.putMemory({ memory: memory.thing, job, plane: state.plane, name, at: now }, root);
 	} catch (err) {
 		console.error("ekajaya.proactive: could not write the memory note", err);
 	}

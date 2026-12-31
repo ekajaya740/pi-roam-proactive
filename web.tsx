@@ -1,7 +1,8 @@
-// The plugin on the page: the plane workspace kind ("Proactive agent"); and the Policy, Job and Trigger pages, each
-// with its fields and its actions for those who may edit.
-import { Button, Stack, Text } from "@earendil-works/elanor-react";
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+// The plugin on the page: the plane workspace kind ("Proactive agent") with its overview (jobs and triggers); and the
+// Policy, Job and Trigger pages, each with its fields and its actions for those who may edit.
+import { Button, ButtonLink, Stack, Text } from "@earendil-works/elanor-react";
+import type { ThingListRow } from "@earendil-works/pi-roam/v1";
+import { defineFacet, type IdOf, type ThingId, Translations, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	BoltIcon,
 	ErrorLine,
@@ -12,17 +13,33 @@ import {
 	type ThingViewProps,
 	thingPage,
 	useAction,
+	useLinks,
 	useMessages,
+	useThing,
+	useThings,
+	type WorkspaceViewProps,
 	workspacePage,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
-import { JobKind, JobView, Plane, PolicyKind, PolicyView, ToolApproval, TriggerKind, TriggerView } from "./contract.ts";
+import { useEffect, useState } from "react";
+import {
+	type JobHistory,
+	JobKind,
+	JobView,
+	Plane,
+	PlaneView,
+	PolicyKind,
+	PolicyView,
+	ToolApproval,
+	TriggerKind,
+	TriggerView,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 
 export default defineFacet((_host, self) => {
 	workspacePage(self, Plane, {
 		title: messages.message("planeTitle"),
 		icon: SmartToyIcon,
+		views: [{ id: PlaneView, title: messages.message("planeView"), area: "main", component: PlaneScreen, read: [] }],
 	});
 	thingPage(self, PolicyKind, {
 		title: messages.message("policyTitle"),
@@ -56,6 +73,7 @@ export default defineFacet((_host, self) => {
 				area: "main",
 				component: JobScreen,
 				read: [
+					"plane",
 					"objective",
 					"checks",
 					"verify",
@@ -236,6 +254,7 @@ function JobScreen({
 }: ThingViewProps<
 	typeof JobKind,
 	[
+		"plane",
 		"objective",
 		"checks",
 		"verify",
@@ -252,6 +271,7 @@ function JobScreen({
 	]
 >) {
 	const {
+		plane,
 		objective,
 		checks,
 		verify,
@@ -268,7 +288,23 @@ function JobScreen({
 	} = held.data;
 	const write = held.can.write;
 	const action = useAction(held);
+	const links = useLinks();
+	const read = held.can.read;
 	const { t } = useMessages(messages);
+	const [history, setHistory] = useState<JobHistory | undefined>(undefined);
+	const loadHistory = () => {
+		if (read === undefined) return;
+		void action
+			.overlap((ctx) => read.history({}, ctx))
+			.then((result) => {
+				if (result.kind === "done") setHistory(result.value);
+			});
+	};
+	// Loaded when the page opens (and by Refresh); the job's state changing reloads it too.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: load on open and when the job's status changes
+	useEffect(() => {
+		loadHistory();
+	}, [status]);
 	const [nextObjective, setNextObjective] = useState(objective);
 	const [nextChecks, setNextChecks] = useState(checks);
 	const [nextVerify, setNextVerify] = useState(verify);
@@ -461,6 +497,63 @@ function JobScreen({
 					)}
 				</>
 			)}
+			<Stack gap="small">
+				<Stack direction="row" gap="small">
+					<Text>{t("history")}</Text>
+					<Button hierarchy="tertiary" data-job-history-refresh onClick={loadHistory}>
+						{t("refresh")}
+					</Button>
+				</Stack>
+				{history === undefined ? (
+					<Text>{t("loading")}</Text>
+				) : (
+					<>
+						<Text>
+							{t("runs")}: {history.runs.length}
+						</Text>
+						{history.runs.map((run) => (
+							<Text key={run.run} data-job-run>
+								#{run.attempt} {run.status}
+								{run.cents > 0 ? ` · ${run.cents}¢` : ""}
+								{run.error !== "" ? ` — ${run.error.slice(0, 200)}` : ""}
+							</Text>
+						))}
+						<Text>
+							{t("receipts")}: {history.receipts.length}
+						</Text>
+						{history.receipts.map((receipt) => (
+							<Text key={receipt.receipt} data-job-receipt>
+								{receipt.outcome}
+								{receipt.verified ? " · verified" : ""} · {receipt.cents}¢ ·{" "}
+								{new Date(receipt.at).toISOString()}
+							</Text>
+						))}
+						<Text>
+							{t("costs")}: {history.costs.length}
+							{history.costs.length > 0 ? ` · ${history.costs.reduce((sum, cost) => sum + cost.cents, 0)}¢` : ""}
+						</Text>
+						{history.memories.length > 0 && (
+							<>
+								<Text>{t("memoryNotes")}</Text>
+								{history.memories.map((memory) => (
+									<ButtonLink
+										key={memory.memory}
+										hierarchy="tertiary"
+										data-job-memory
+										href={links.href({
+											kind: "thing",
+											workspace: plane as unknown as WorkspaceId,
+											thing: memory.memory as unknown as ThingId,
+										})}
+									>
+										{memory.name}
+									</ButtonLink>
+								))}
+							</>
+						)}
+					</>
+				)}
+			</Stack>
 			<ErrorLine text={action.error} />
 		</Stack>
 	);
@@ -542,6 +635,82 @@ function TriggerScreen({ held }: ThingViewProps<typeof TriggerKind, ["source", "
 				</Button>
 			)}
 			<ErrorLine text={action.error} />
+		</Stack>
+	);
+}
+
+/** The plane's overview: its jobs (with status and risk) and its triggers, each opening its page. */
+function PlaneScreen({ workspace }: WorkspaceViewProps) {
+	const jobs = useThings(workspace, { kind: JobKind });
+	const triggers = useThings(workspace, { kind: TriggerKind });
+	const links = useLinks();
+	const { t } = useMessages(messages);
+	return (
+		<Stack gap="medium">
+			<Text>{t("jobs")}</Text>
+			{jobs.kind === "loading" ? (
+				<Text>{t("loading")}</Text>
+			) : jobs.kind === "failed" ? (
+				<ErrorLine text={jobs.error} />
+			) : jobs.kind === "ready" ? (
+				jobs.rows.length === 0 ? (
+					<Text>{t("noJobs")}</Text>
+				) : (
+					<Stack gap="xSmall">
+						{jobs.rows.map((row) => (
+							<JobSummaryRow key={row.thing} workspace={workspace} row={row} />
+						))}
+					</Stack>
+				)
+			) : (
+				<Text>{t("noJobs")}</Text>
+			)}
+			<Text>{t("triggers")}</Text>
+			{triggers.kind === "loading" ? (
+				<Text>{t("loading")}</Text>
+			) : triggers.kind === "failed" ? (
+				<ErrorLine text={triggers.error} />
+			) : triggers.kind === "ready" ? (
+				triggers.rows.length === 0 ? (
+					<Text>{t("noTriggers")}</Text>
+				) : (
+					<Stack gap="xSmall">
+						{triggers.rows.map((row) => (
+							<ButtonLink
+								key={row.thing}
+								hierarchy="tertiary"
+								href={links.href({ kind: "thing", workspace, thing: row.thing })}
+							>
+								{row.name}
+							</ButtonLink>
+						))}
+					</Stack>
+				)
+			) : (
+				<Text>{t("noTriggers")}</Text>
+			)}
+		</Stack>
+	);
+}
+
+/** One job of the plane's overview: its name as a link, then its status, risk and opt-in. */
+type JobId = IdOf<typeof JobKind>;
+
+function JobSummaryRow({ workspace, row }: { readonly workspace: WorkspaceId; readonly row: ThingListRow }) {
+	const hold = useThing(JobKind, workspace, row.thing as JobId, ["status", "risk", "optIn"]);
+	const links = useLinks();
+	const data = hold.kind === "ready" ? hold.held.data : undefined;
+	return (
+		<Stack direction="row" gap="small">
+			<ButtonLink hierarchy="tertiary" href={links.href({ kind: "thing", workspace, thing: row.thing })}>
+				{row.name}
+			</ButtonLink>
+			{data !== undefined && (
+				<Text>
+					{data.status} · risk {data.risk}
+					{data.optIn ? " · opt-in" : ""}
+				</Text>
+			)}
 		</Stack>
 	);
 }

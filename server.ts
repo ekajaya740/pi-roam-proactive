@@ -179,6 +179,50 @@ export default defineFacet((host, self) => {
 					await store.setJobStatus({ job: thing, status: "rejected" }, ctx);
 					return null;
 				},
+				history: async (_args, ctx) => {
+					const [runs, receipts, costs, memories] = await Promise.all([
+						store.runs({}, ctx),
+						store.receipts({}, ctx),
+						store.costs({}, ctx),
+						store.memories({}, ctx),
+					]);
+					return {
+						runs: runs
+							.filter((row) => row.job === thing)
+							.sort((a, b) => a.startedAt - b.startedAt)
+							.map((row) => ({
+								run: row.run,
+								attempt: row.attempt,
+								status: row.status,
+								startedAt: row.startedAt,
+								endedAt: row.endedAt,
+								error: row.error,
+								cents: row.cents,
+								session: row.session,
+							})),
+						receipts: receipts
+							.filter((row) => row.job === thing)
+							.sort((a, b) => a.at - b.at)
+							.map((row) => ({
+								receipt: row.receipt,
+								run: row.run,
+								outcome: row.outcome,
+								verified: row.verified,
+								verify: row.verify,
+								error: row.error,
+								cents: row.cents,
+								at: row.at,
+							})),
+						costs: costs
+							.filter((row) => row.job === thing)
+							.sort((a, b) => a.at - b.at)
+							.map((row) => ({ cost: row.cost, run: row.run, cents: row.cents, at: row.at })),
+						memories: memories
+							.filter((row) => row.job === thing)
+							.sort((a, b) => a.at - b.at)
+							.map((row) => ({ memory: row.memory, name: row.name, at: row.at })),
+					};
+				},
 			};
 		},
 	});

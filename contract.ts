@@ -26,6 +26,9 @@ export const BOARD_PATH = proactivePlugin.route("board");
 // fixed Policy thing and its Triggers and Jobs. The state of each lives in the plugin's own store (keyed documents,
 // `store.ts`) so the server's loops and the page read the same records.
 
+/** The plane's overview view (`ekajaya.proactive.plane`): its jobs with status and its triggers. */
+export const PlaneView = proactivePlugin.view("plane");
+
 /** A plane (`ekajaya.proactive.plane`): a workspace holding a plane's policy, triggers, jobs and their sessions. */
 export const Plane = proactivePlugin.workspace("plane", {
 	leaf: false,
@@ -235,7 +238,47 @@ export const JobConfig = obj({
 	optIn: opt(bool()),
 });
 
-/** One authorized unit of work: Configure, Accept and Reject for an Editor; Read gives the fields. */
+/** One run of a job, as the job's history shows it. */
+export const RunInfo = obj({
+	run: str(),
+	attempt: int(),
+	status: str(),
+	startedAt: int(),
+	endedAt: int(),
+	error: str(),
+	cents: int(),
+	session: str(),
+});
+
+/** One receipt of a finished run, as the job's history shows it. */
+export const ReceiptInfo = obj({
+	receipt: str(),
+	run: str(),
+	outcome: str(),
+	verified: bool(),
+	verify: str(),
+	error: str(),
+	cents: int(),
+	at: int(),
+});
+
+/** One cost entry, as the job's history shows it. */
+export const CostInfo = obj({ cost: str(), run: str(), cents: int(), at: int() });
+
+/** One memory note of the job (a Markdown document in the plane), as the job's history shows it. */
+export const MemoryInfo = obj({ memory: str(), name: str(), at: int() });
+
+/** A job's history: its runs, receipts, costs and memory notes, oldest first. */
+export const JobHistory = obj({
+	runs: arr(RunInfo),
+	receipts: arr(ReceiptInfo),
+	costs: arr(CostInfo),
+	memories: arr(MemoryInfo),
+});
+/** A job's history. */
+export type JobHistory = Static<typeof JobHistory>;
+
+/** One authorized unit of work: Configure, Accept, Reject and History; Read gives the fields and the history. */
 export const JobKind = proactivePlugin.thing("job", {
 	version: 1,
 	make: { atLeast: editor, for: "people" },
@@ -247,6 +290,8 @@ export const JobKind = proactivePlugin.thing("job", {
 		accept: method(),
 		/** Rejects a draft job: its status becomes rejected. */
 		reject: method(),
+		/** The job's history: its runs, receipts, costs and memory notes. */
+		history: method(obj({}), JobHistory),
 	},
 	ticks: {
 		read: {
@@ -269,6 +314,7 @@ export const JobKind = proactivePlugin.thing("job", {
 				"trigger",
 				"signal",
 				"session",
+				"history",
 			],
 			atLeast: viewer,
 		},

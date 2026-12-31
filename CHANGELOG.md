@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0] - 2026-12-31
+
+### Added — the surfaces (Phase 6)
+
+- Job `history` method (granted by Read): the job's runs, receipts, costs and memory notes, oldest first. The Job
+  page loads it and shows them under History (runs with status/cents/error, receipts with outcome/verified/cents, cost
+  count and total, and links to the memory documents).
+- Plane overview view (`ekajaya.proactive.plane` view): the plane's jobs (name link, status, risk, opt-in) and its
+  triggers, each opening its page.
+- New ledger table `memories` (document thing id, job, plane, name, at): the link from a finished run's memory note
+  to its job.
+- Approvals keep using Pi's Inbox and the request card under the parked tool call — no separate approvals page.
+
 ## [0.11.0] - 2026-12-31
 
 ### Changed — memory is Pi-native

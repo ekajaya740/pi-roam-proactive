@@ -182,6 +182,17 @@ export const ReceiptRow = obj({
 /** A finished run's receipt. */
 export type ReceiptRow = Static<typeof ReceiptRow>;
 
+/** One memory note of a job: the Markdown document made for its finished run. */
+export const MemoryRow = obj({
+	memory: str(),
+	job: str(),
+	plane: str(),
+	name: str(),
+	at: int(),
+});
+/** One memory note of a job. */
+export type MemoryRow = Static<typeof MemoryRow>;
+
 /** One entry of a job's cost ledger: tokens and cents spent. */
 export const CostRow = obj({
 	cost: str(),
@@ -291,6 +302,13 @@ const Approvals = proactivePlugin.table("approvals", {
 	key: ["approval"],
 });
 
+/** One memory note per row, keyed by its document's thing id. */
+const Memories = proactivePlugin.table("memories", {
+	version: 1,
+	columns: { memory: str(), job: str(), plane: str(), name: str(), at: int() },
+	key: ["memory"],
+});
+
 /** One receipt per row, keyed by its id. */
 const Receipts = proactivePlugin.table("receipts", {
 	version: 1,
@@ -388,6 +406,10 @@ export const KernelStore = proactivePlugin.local("kernel", {
 		putReceipt: method(ReceiptRow),
 		/** Every receipt. */
 		receipts: method(obj({}), arr(ReceiptRow)),
+		/** Records one memory note (its document's thing id, the job it belongs to). */
+		putMemory: method(MemoryRow),
+		/** Every memory note. */
+		memories: method(obj({}), arr(MemoryRow)),
 	},
 });
 
@@ -404,6 +426,7 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 		const approvals = self.table(Approvals);
 		const costs = self.table(Costs);
 		const receipts = self.table(Receipts);
+		const memories = self.table(Memories);
 		return {
 			policies,
 			jobs,
@@ -563,6 +586,12 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				}, ctx),
 			receipts: (_args, ctx) => self.tx(async (tx) => (await tx.page(receipts, query(Receipts), 1000)).items, ctx),
+			putMemory: (row, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(memories, row);
+					return null;
+				}, ctx),
+			memories: (_args, ctx) => self.tx(async (tx) => (await tx.page(memories, query(Memories), 1000)).items, ctx),
 		};
 	});
 }
