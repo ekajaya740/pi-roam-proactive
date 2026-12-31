@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0] - 2026-12-31
+
+### Added
+
+- Cards name their unified kanban work state (`scheduled`, `idle`, `paused`).
+
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

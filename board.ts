@@ -17,6 +17,9 @@ import { TasksStore } from "./store.ts";
 /** How a column or a card reads at a glance (the kanban rendering's tones). */
 export type Tone = "neutral" | "info" | "ok" | "warn" | "err" | "muted";
 
+/** The unified work state a card reads as on the kanban board. */
+export type CardState = "working" | "scheduled" | "paused" | "idle" | "done" | "stopped";
+
 /** One task as the scheduler knows it. */
 export type TaskSummary = {
 	readonly task: string;
@@ -37,6 +40,7 @@ export type BoardCard = {
 	readonly badges?: readonly string[];
 	readonly details?: readonly { readonly label: string; readonly value: string }[];
 	readonly tone?: Tone;
+	readonly state: CardState;
 	readonly open?: { readonly workspace: string; readonly thing?: string };
 };
 
@@ -67,6 +71,13 @@ function placeOf(row: TaskSummary): Place {
 	if (row.prompt === "" || row.session === "") return "incomplete";
 	return row.intervalMinutes > 0 ? "scheduled" : "manual";
 }
+
+/** The kanban work state each place reads as: a scheduled task waits for its next run, a manual one is idle, an incomplete one needs its settings. */
+const STATE_OF: Readonly<Record<Place, CardState>> = {
+	scheduled: "scheduled",
+	manual: "idle",
+	incomplete: "paused",
+};
 
 function firstLine(text: string, max: number): string {
 	const line = text.trim().split("\n")[0]?.trim() ?? "";
@@ -125,6 +136,7 @@ export function cardOf(row: TaskSummary, name: string | undefined, now: number):
 		badges,
 		...(details.length === 0 ? {} : { details }),
 		...(place === "manual" ? {} : { tone }),
+		state: STATE_OF[place],
 		...(open === undefined ? {} : { open }),
 	};
 }
