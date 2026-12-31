@@ -29,13 +29,17 @@ import { proactivePlugin } from "./plugin.ts";
 // The kernel's state documents: one keyed document per kind, each key a thing's id. The server's loops and the page
 // read the same record; a document's first write is its make.
 
-/** One plane's policy, by its Policy thing's id. */
+/**
+ * One plane's policy, by its Policy thing's id. Version 2 adds `plane` (the workspace the policy belongs to); a
+ * version 1 document reads with `plane: ""`.
+ */
 export const PolicyDoc = proactivePlugin.document("policy-state", {
 	schema: PolicyState,
-	version: 1,
+	version: 2,
 	keyed: true,
 	persist: true,
 	initial: () => ({ ...DEFAULT_POLICY }),
+	migrate: (old) => ({ ...(old as unknown as Omit<PolicyState, "plane">), plane: "" }),
 	checkpointWhen: () => true,
 });
 
@@ -367,6 +371,7 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 				policies.change(
 					policy,
 					(draft) => {
+						draft.plane = state.plane;
 						draft.goals = state.goals;
 						draft.mode = state.mode;
 						draft.dailyJobs = state.dailyJobs;

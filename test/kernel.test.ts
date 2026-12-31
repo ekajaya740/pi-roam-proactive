@@ -10,7 +10,7 @@ import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/
 import { DEFAULT_JOB, DEFAULT_POLICY, DEFAULT_TRIGGER, JobKind, Plane, PolicyKind, TriggerKind } from "../contract.ts";
 import { proactivePlugin } from "../plugin.ts";
 import pluginServer from "../server.ts";
-import { JobDoc, KernelStore, TriggerDoc } from "../store.ts";
+import { JobDoc, KernelStore, PolicyDoc, TriggerDoc } from "../store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const BY = { kind: "plugin", plugin: proactivePlugin.name } as const;
@@ -41,6 +41,7 @@ it("makes a plane with its fixed Policy thing, defaulted, and configures it", as
 		await k.role(plane, plane, { kind: "person", person: ann.person }, "editor");
 		await k.role(plane, policy.thing, { kind: "person", person: ann.person }, "editor");
 		await k.holding(ann, plane, policy.thing, async (ref, ctx) => {
+			await until(ref.plane!, (value) => value === plane, within("the policy's plane", ctx));
 			await until(ref.goals!, (value) => value === DEFAULT_POLICY.goals, within("the default goals", ctx));
 			await until(ref.mode!, (value) => value === DEFAULT_POLICY.mode, within("the default mode", ctx));
 			await until(
@@ -244,6 +245,16 @@ it("migrates a version 1 job or trigger document: plane and lastFiredAt are adde
 		session: "",
 	};
 	assert.deepEqual(JobDoc.migrate(oldJob, 1, context), { ...oldJob, plane: "" });
+	const oldPolicy = {
+		goals: "",
+		mode: "observe",
+		dailyJobs: 50,
+		dailyResearch: 10,
+		tokensPerJob: 30_000,
+		dailyCents: 200,
+		throttlePercent: 80,
+	};
+	assert.deepEqual(PolicyDoc.migrate(oldPolicy, 1, context), { ...oldPolicy, plane: "" });
 	const oldTrigger = { source: "timer", brief: "", everyMinutes: 0, enabled: false };
 	assert.deepEqual(TriggerDoc.migrate(oldTrigger, 1, context), {
 		...oldTrigger,

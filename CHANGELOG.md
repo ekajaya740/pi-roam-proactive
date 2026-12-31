@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.0] - 2026-12-31
+
+### Added — the judgment layer (Phase 2)
+
+- Triage loop: every 15 s each plane's untriaged events go to the decider in one batch of up to 25 compact cards
+  (trigger brief + up to 300 characters of payload), never the whole event.
+- Profile `triage` v1: relevance, materiality and economy scores (0–5), decision `ignore` | `draft` | `accept`,
+  reason, optional job objective, checks and risk.
+- Deciders: `ruleDecider` (deterministic goal-term matching, default) and `httpDecider` (an OpenAI-compatible
+  chat-completions endpoint from `PI_ROAM_PROACTIVE_DECIDER_URL` / `_MODEL` / `_KEY`, `usage.cost` as cents).
+- Signals: one row per judged card (profile, profileVersion, model, decision, scores, reason, cents, at, job).
+- Jobs from judgments: draft jobs in the plane with the mandate budgets from the policy; `observe` mode keeps every
+  job a draft, `auto` queues an `accept` as `accepted` with `optIn` until the throttle point.
+- Budgets per plane and local day: `dailyJobs` (accepts), `dailyCents` (signal cents), `throttlePercent`.
+- `policy` state document moves to version 2 with `plane` (the workspace the policy belongs to), migrated with
+  `plane: ""`.
+
 ## [0.5.0] - 2026-12-31
 
 ### Changed — triggers emit events (Phase 1)

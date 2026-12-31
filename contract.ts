@@ -39,6 +39,8 @@ export type PlaneMode = Static<typeof PlaneMode>;
 
 /** A plane's policy (`ekajaya.proactive.policy`): its goals, mode and budget. One fixed thing in each plane. */
 const policyFields = {
+	/** The plane workspace the policy belongs to (set at its make). */
+	plane: str(),
 	/** What this plane is working on: the judgment layer's anchor for relevance. */
 	goals: str(),
 	/** Observe: decisions are drafts only; auto: per-job opt-in may run unattended. */
@@ -62,6 +64,7 @@ export type PolicyState = Static<typeof PolicyState>;
 
 /** What a new plane's policy starts with (the architecture note's starting budget). */
 export const DEFAULT_POLICY: PolicyState = {
+	plane: "",
 	goals: "",
 	mode: "observe",
 	dailyJobs: 50,
@@ -96,7 +99,16 @@ export const PolicyKind = proactivePlugin.thing("policy", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["goals", "mode", "dailyJobs", "dailyResearch", "tokensPerJob", "dailyCents", "throttlePercent"],
+			gives: [
+				"plane",
+				"goals",
+				"mode",
+				"dailyJobs",
+				"dailyResearch",
+				"tokensPerJob",
+				"dailyCents",
+				"throttlePercent",
+			],
 			atLeast: viewer,
 		},
 		write: {

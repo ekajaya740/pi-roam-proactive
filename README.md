@@ -9,8 +9,8 @@ units of work with a mandate, and a ledger records every decision, run, artifact
 
 - `ekajaya.proactive.plane` — the plane workspace kind, titled **Proactive agent**, one per plane (Personal, a repo).
   Its make brings its fixed Policy thing.
-- `ekajaya.proactive.policy` — a plane's `goals`, `mode` (`observe`: judge and draft only; `auto`: per-job opt-in
-  may run unattended) and budget (`dailyJobs` 50, `dailyResearch` 10, `tokensPerJob` 30000, `dailyCents` 200,
+- `ekajaya.proactive.policy` — a plane's `plane` (its workspace), `goals`, `mode` (`observe`: judge and draft only;
+  `auto`: per-job opt-in may run unattended) and budget (`dailyJobs` 50, `dailyResearch` 10, `tokensPerJob` 30000, `dailyCents` 200,
   `throttlePercent` 80). Configure for an Editor.
 - `ekajaya.proactive.job` — one authorized unit of work: `plane`, `objective`, `checks`, `status` (draft, accepted,
   running, waiting, done, failed, rejected), `optIn`, and its mandate `scope`, `tools`, `risk` (read, draft, write,
@@ -47,6 +47,32 @@ A trigger never sends a prompt to a session and calls no model. It only puts an 
   the event's id is a SHA-256 of `(plane, trigger, dedupe key)`, so the same dedupe key (a timer slot, a webhook
   request id) is the same id and a repeated one is dropped as `duplicate`.
 
+## The judgment layer (0.6.0)
+
+A server timer (`TRIAGE_TICK_MS` 15 s) runs triage over each plane's untriaged events; no generation model ever sees
+an event — only compact cards do:
+
+- **Cards** (`decision.ts`): event id, source, the trigger's brief and a payload snippet of at most 300 characters.
+  One batch is up to `BATCH_MAX` (25) cards.
+- **Profile** `triage` v1 (versioned): score each card 0–5 on **relevance** (does it connect to the plane's `goals`?),
+  **materiality** (would acting change a decision?), **economy** (does acting cost less than the attention it
+  saves?); decide `ignore`, `draft` (a plausible job that needs a human yes) or `accept` (a clearly goal-matched job
+  to queue); propose the job's `objective`, `checks` and `risk`.
+- **Deciders** (the pluggable judgment model): `ruleDecider` — deterministic goal-term matching, no model and no cost
+  — is the default; `httpDecider` calls a small model over an OpenAI-compatible chat-completions endpoint when
+  `PI_ROAM_PROACTIVE_DECIDER_URL` and `PI_ROAM_PROACTIVE_DECIDER_MODEL` are set for the server (and
+  `PI_ROAM_PROACTIVE_DECIDER_KEY` when it needs a bearer key). `usage.cost` from the endpoint, when present, is the
+  call's cents. A dedicated classifier/decision model goes behind the same `Decider` interface.
+- **Signals** (decision log, `KernelStore.signals`): one row per judged card — `profile`, `profileVersion`, `model`,
+  `decision`, the three scores, `reason`, `cents` (the call's cost booked on the batch's first signal), `at`, and the
+  `job` it made.
+- **Jobs**: a `draft` decision makes a Job in the plane with status `draft`; an `accept` decision makes it `draft` in
+  `observe` mode or `accepted` (queued, `optIn: true`) in `auto` mode, until the throttle point. The job's `plane`,
+  `trigger`, `signal`, `objective`, `checks`, `risk` and `tokenBudget` (from the policy's `tokensPerJob`) are filled.
+- **Budgets** (per plane, local day): `dailyJobs` counts the day's `accept` signals and stops triage when reached;
+  `dailyCents` counts the day's signal cents; `throttlePercent` is where `auto` stops queueing directly and returns
+  to drafts. `dailyResearch` is not yet enforced (jobs have no research flag).
+
 ## Board feed
 
 `GET /x/ekajaya.proactive/board` answers this plugin's jobs as a board feed (version 1), for `ekajaya.kanban` or any
@@ -57,8 +83,6 @@ contract is the JSON alone (see `board.ts`).
 
 ## Still to come
 
-- Phase 2 — the decision layer: decision profiles (relevance, materiality, economy), batched small-model triage over
-  event cards, the decision log (`signals`) and the plane's budget caps.
 - Phase 3 — dispatch to `ekajaya.persistent` as the run engine (one job session, bounded rounds, verification gate).
 - Phase 4–6 — approvals, risk gates and outbox; deterministic verification, receipts and memory; the pages.
 

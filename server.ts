@@ -6,6 +6,7 @@ import { thingServer, workspaceServer } from "@earendil-works/pi-roam/v1/server"
 import { serveBoard } from "./board.ts";
 import { DEFAULT_JOB, DEFAULT_POLICY, DEFAULT_TRIGGER, JobKind, Plane, PolicyKind, TriggerKind } from "./contract.ts";
 import { KernelStore, serveKernel } from "./store.ts";
+import { serveTriage } from "./triage.ts";
 import { serveHook, serveTriggerTimer } from "./triggers.ts";
 
 export default defineFacet((host) => {
@@ -13,6 +14,7 @@ export default defineFacet((host) => {
 	serveBoard(host);
 	serveTriggerTimer(host);
 	serveHook(host);
+	serveTriage(host);
 
 	// The plane: a workspace per plane; its make brings its fixed Policy thing, where its budgets, goals and mode live.
 	workspaceServer(host, Plane, {
@@ -23,8 +25,11 @@ export default defineFacet((host) => {
 
 	// The plane's policy: one fixed thing per plane, its state a keyed document in the kernel store.
 	thingServer(host, PolicyKind, {
-		making: async ({ thing }, ctx) => {
-			await (await ctx.get(KernelStore, {})).savePolicy({ policy: thing, state: { ...DEFAULT_POLICY } }, ctx);
+		making: async ({ thing, workspace }, ctx) => {
+			await (await ctx.get(KernelStore, {})).savePolicy(
+				{ policy: thing, state: { ...DEFAULT_POLICY, plane: workspace } },
+				ctx,
+			);
 		},
 		deleted: async (thing, ctx) => {
 			await (await ctx.get(KernelStore, {})).retirePolicy({ policy: thing }, ctx);
@@ -32,6 +37,7 @@ export default defineFacet((host) => {
 		implement: ({ thing, self }) => {
 			const store = self.get(KernelStore, {});
 			const record = store.policies.at(thing);
+			const plane = self.derive([record], ([state]) => state.plane);
 			const goals = self.derive([record], ([state]) => state.goals);
 			const mode = self.derive([record], ([state]) => state.mode);
 			const dailyJobs = self.derive([record], ([state]) => state.dailyJobs);
@@ -40,6 +46,7 @@ export default defineFacet((host) => {
 			const dailyCents = self.derive([record], ([state]) => state.dailyCents);
 			const throttlePercent = self.derive([record], ([state]) => state.throttlePercent);
 			return {
+				plane: () => plane,
 				goals: () => goals,
 				mode: () => mode,
 				dailyJobs: () => dailyJobs,
@@ -53,6 +60,7 @@ export default defineFacet((host) => {
 						{
 							policy: thing,
 							state: {
+								plane: now.plane,
 								goals: patch.goals ?? now.goals,
 								mode: patch.mode ?? now.mode,
 								dailyJobs: patch.dailyJobs ?? now.dailyJobs,
