@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.0] - 2026-12-31
+
+### Changed — memory is Pi-native
+
+- The memory notes stay in Pi Roam as Markdown documents in the plane (`Memory — <objective>`); nothing is synced
+  outside the Pi. A Second Brain / journal export is an implementation output gate, not part of this plugin.
+- Triage reads the plane's recent finished runs (up to 8 receipts: `<objective> — <outcome>`) into the decider's
+  context, so the judgment sees what was already done (and the model prompt says not to propose it again).
+
 ## [0.10.0] - 2026-12-31
 
 ### Added — verification, receipts and memory (Phase 5)

@@ -45,11 +45,13 @@ export type Judgment = {
 	readonly risk?: Risk;
 };
 
-/** What one decider call is given: the plane, its goals, and the batch of cards. */
+/** What one decider call is given: the plane, its goals, the batch of cards, and the plane's recent outcomes. */
 export type DecisionContext = {
 	readonly plane: string;
 	readonly goals: string;
 	readonly cards: readonly EventCard[];
+	/** Recent finished jobs of the plane (`<objective> — <outcome>`), so the judgment doesn't repeat done work. */
+	readonly recent?: readonly string[];
 };
 
 /** What one decider call answers: one judgment per card and what the call cost in cents. */
@@ -131,13 +133,22 @@ export function ruleDecider(): Decider {
 	};
 }
 
-/** The instruction a model decider is given: the triage profile's criteria and the reply's shape. */
-export function triageSystemPrompt(goals: string): string {
+/** The instruction a model decider is given: the triage profile's criteria, the plane's recent outcomes and the reply's shape. */
+export function triageSystemPrompt(goals: string, recent: readonly string[] = []): string {
 	const goalsText = goals.trim() === "" ? "(no goals set)" : goals.trim();
+	const memory =
+		recent.length === 0
+			? []
+			: [
+					"",
+					"Recent outcomes on this plane (memory: do not propose work already done):",
+					...recent.map((line) => `- ${line}`),
+				];
 	return [
 		'You are the judgment layer ("triage", profile v1) of a proactive agent plane. You score compact event cards and decide whether any deserves a job. You never do the work yourself.',
 		"",
 		`The plane's goals (what it is working on): ${goalsText}`,
+		...memory,
 		"",
 		"Score each card 0-5 on:",
 		"- relevance: does it connect to the plane's goals?",

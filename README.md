@@ -128,9 +128,13 @@ may take unattended. In a job's session, the plugin's worker facet watches the s
   cents, writes a `costs` row and puts the cents on the Run row (tokens stay 0: `SessionSpend` exposes dollars only).
 - **Receipt**: every finished run writes a `receipts` row — `outcome` (`done`, `verify-failed`, `round-limit`, …),
   `verified`, `verify`, `error`, `cents`, `at`.
-- **Memory**: every finished run writes a Markdown document in the plane, `Memory — <objective first line>`: the job,
-  the decision that made it (from the signal: decision, reason, relevance, materiality, economy), the outcome, the
-  verify result, the cost, the run and the session. A missing documents plugin or worker loses that note only.
+- **Memory is Pi-native**: every finished run writes a Markdown document in the plane, `Memory — <objective first
+  line>`: the job, the decision that made it (from the signal: decision, reason, relevance, materiality, economy),
+  the outcome, the verify result, the cost, the run and the session. A missing documents plugin or worker loses that
+  note only. Nothing leaves the Pi: a Second Brain / journal export, if wanted, is an implementation output gate
+  outside this plugin.
+- **Memory is read back**: triage carries the plane's recent finished runs (up to 8 receipts: `<objective> —
+  <outcome>`) into the decider's context, so the judgment sees what was already done and doesn't repeat it.
 - The triage daily cents budget counts the `costs` ledger as well as signal cents.
 
 ## Board feed
@@ -144,7 +148,7 @@ contract is the JSON alone (see `board.ts`).
 ## Still to come
 
 - Phase 6 — pages and the outbox: a jobs/approvals surface beyond the Kanban board, and draft release when the first
-  draft-producing jobs (email/calendar) exist. Journal/Second Brain sync of the memory notes is a later add.
+  draft-producing jobs (email/calendar) exist.
 
 ## Develop
 

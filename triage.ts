@@ -31,6 +31,9 @@ import { type EventRow, KernelStore } from "./store.ts";
 /** How often the triage loop looks for untriaged events, in milliseconds. */
 export const TRIAGE_TICK_MS = 15_000;
 
+/** How many recent finished runs of the plane triage carries into its context as memory. */
+export const RECENT_MEMORY = 8;
+
 /** The triage loop: no state of its own; it starts the timer when served. */
 export const TriageLoop = proactivePlugin.local("triage", { version: 1, params: {}, members: {} });
 
@@ -63,7 +66,7 @@ export function httpDecider(options: HttpDeciderOptions): Decider {
 	const doFetch = options.fetch ?? fetch;
 	return {
 		name: `http:${options.model}`,
-		async decide({ goals, cards }) {
+		async decide({ goals, cards, recent }) {
 			const headers: Record<string, string> = { "content-type": "application/json" };
 			if (options.apiKey !== undefined && options.apiKey !== "") {
 				headers.authorization = `Bearer ${options.apiKey}`;
@@ -75,7 +78,7 @@ export function httpDecider(options: HttpDeciderOptions): Decider {
 					model: options.model,
 					temperature: 0,
 					messages: [
-						{ role: "system", content: triageSystemPrompt(goals) },
+						{ role: "system", content: triageSystemPrompt(goals, recent) },
 						{ role: "user", content: JSON.stringify({ cards }) },
 					],
 				}),
@@ -156,6 +159,9 @@ export async function triageOnce(
 		const events = await store.events({}, root);
 		const signals = await store.signals({}, root);
 		const costs = await store.costs({}, root);
+		const jobs = await store.listJobs({}, root);
+		const receipts = await store.receipts({}, root);
+		const objectives = new Map(jobs.map((row) => [row.job, firstLine(row.state.objective, 80)]));
 		if (policies.length === 0 || events.length === 0) return;
 		const triaged = new Set(signals.map((signal) => signal.event));
 		const briefs = new Map(triggers.map((row) => [row.trigger, row.state.brief]));
@@ -171,6 +177,11 @@ export async function triageOnce(
 					.filter((cost) => cost.plane === plane && dayOf(cost.at) === today)
 					.reduce((sum, cost) => sum + cost.cents, 0);
 			if (used >= policy.dailyJobs || spentToday >= policy.dailyCents) continue;
+			const recent = receipts
+				.filter((receipt) => receipt.plane === plane)
+				.sort((a, b) => b.at - a.at || (a.receipt < b.receipt ? -1 : 1))
+				.slice(0, RECENT_MEMORY)
+				.map((receipt) => `${objectives.get(receipt.job) ?? receipt.job} — ${receipt.outcome}`);
 			const pending = events
 				.filter((event) => event.plane === plane && !triaged.has(event.event))
 				.sort((a, b) => a.receivedAt - b.receivedAt || (a.event < b.event ? -1 : 1))
@@ -179,7 +190,7 @@ export async function triageOnce(
 			const cards = pending.map((event) => cardOf(event, briefs.get(event.trigger) ?? ""));
 			let decisions: Awaited<ReturnType<Decider["decide"]>>;
 			try {
-				decisions = await decider.decide({ plane, goals: policy.goals, cards });
+				decisions = await decider.decide({ plane, goals: policy.goals, cards, recent });
 			} catch (error) {
 				console.error(`ekajaya.proactive: triage of plane ${plane} failed`, error);
 				continue;

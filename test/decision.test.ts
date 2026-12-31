@@ -7,8 +7,17 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { type KindServer, kindServer } from "@earendil-works/pi-roam/v1/testing";
-import { JobKind, Plane, PolicyKind, TriggerKind } from "../contract.ts";
-import { BATCH_MAX, cardOf, parseJudgments, ruleDecider, ruleJudgment, TRIAGE_PROFILE } from "../decision.ts";
+import { DEFAULT_JOB, JobKind, Plane, PolicyKind, TriggerKind } from "../contract.ts";
+import {
+	BATCH_MAX,
+	cardOf,
+	type Decider,
+	type DecisionContext,
+	parseJudgments,
+	ruleDecider,
+	ruleJudgment,
+	TRIAGE_PROFILE,
+} from "../decision.ts";
 import { emitEvent } from "../events.ts";
 import { proactivePlugin } from "../plugin.ts";
 import pluginServer from "../server.ts";
@@ -315,5 +324,56 @@ it("stops triaging a plane when its daily accept budget is spent", async () => {
 			assert.equal((await store.signals({}, ctx)).length, 1);
 			assert.equal((await store.listJobs({}, ctx)).length, 1);
 		}, context);
+	});
+});
+
+it("triage carries the plane's recent finished runs into the decider's context as memory", async () => {
+	await withServer(async (k) => {
+		const { plane, trigger } = await seed(k);
+		const now = Date.now();
+		const job = await k.thingIn(plane, "Done thing");
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			await store.saveJob(
+				{ job, state: { ...DEFAULT_JOB, plane, objective: "Send the report once", status: "done" } },
+				ctx,
+			);
+			await store.putReceipt(
+				{
+					receipt: "r1",
+					job,
+					run: "run1",
+					plane,
+					outcome: "done",
+					verified: true,
+					verify: "true",
+					error: "",
+					cents: 0,
+					at: now,
+				},
+				ctx,
+			);
+		}, context);
+		await addEvent(k, { plane, trigger, dedupe: "hook:1", payload: "unrelated weather", now });
+		let seen: DecisionContext | undefined;
+		const decider: Decider = {
+			name: "capture",
+			async decide(input) {
+				seen = input;
+				return {
+					judgments: input.cards.map((card) => ({
+						event: card.event,
+						decision: "ignore" as const,
+						relevance: 0,
+						materiality: 0,
+						economy: 0,
+						reason: "no",
+					})),
+					cents: 0,
+				};
+			},
+		};
+		await triageOnce(k.host, context, decider, now);
+		assert.deepEqual(seen?.recent, ["Send the report once — done"]);
 	});
 });
