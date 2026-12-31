@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.0] - 2026-12-31
+
+### Changed — scope as a folder, verify folder fallback
+
+- When a job's `scope` is a folder path (`/...` or `~...`), dispatch opens the job's session at that folder on This
+  device (`SessionWorkspace` input `location`) and, when `verifyCwd` is empty, runs the verify command there.
+- `folderOf` helper (pure) and tests.
+
 ## [0.15.0] - 2026-12-31
 
 ### Added — remaining gap fixes

@@ -199,6 +199,13 @@ A run can put something in the **outbox** instead of doing it: a Draft thing (`e
   mkfs, dd, truncate, unlink) or `--hard` → `delete`; `push`/`publish`/`release` or curl/wget/ssh/scp/rsync →
   `spend`; else `write`.
 
+## Scope and verify folder (0.16.0)
+
+- A job's `scope`, when it is a folder path (`/...` or `~...`), is the job session's folder: dispatch passes it as the
+  session's `location` (a folder on This device), and the verify command runs there when `verifyCwd` is empty.
+- Any other scope text (e.g. "the mail account") leaves the session on the plane's Session defaults / scratch folder;
+  `verifyCwd` empty then means the server's working folder.
+
 ## Board feed
 
 `GET /x/ekajaya.proactive/board` answers this plugin's jobs as a board feed (version 1), for `ekajaya.kanban` or any

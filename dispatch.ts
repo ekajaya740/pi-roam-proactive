@@ -9,10 +9,12 @@ import {
 	type PiRoamPrincipal,
 	type Reference,
 	sessionOf,
+	until,
 	uuidv7,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { makeThing, makeWorkspace, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { makeThing, makeWorkspace, OneThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { CODING_TOOLS, type CodingTool, CodingToolsKind } from "@earendil-works/pi-roam/v1/tools";
 import type { JobState } from "./contract.ts";
@@ -33,6 +35,13 @@ export const DispatchLoop = proactivePlugin.local("dispatch", { version: 1, para
 /** The plugin's make of things: an automated source, cleaned up with it. */
 const BY = { kind: "plugin", plugin: proactivePlugin.name } as const;
 
+/** The folder a job's `scope` names when it is a path ("/..." or "~..."), else undefined. */
+export function folderOf(scope: string): string | undefined {
+	const trimmed = scope.trim();
+	if (trimmed.startsWith("/") || trimmed === "~" || trimmed.startsWith("~/")) return trimmed;
+	return undefined;
+}
+
 /** The coding tools a job's mandate `tools` leaves out: empty when `tools` is empty (all allowed). */
 export function disabledCodingTools(tools: readonly string[]): CodingTool[] {
 	if (tools.length === 0) return [];
@@ -40,19 +49,25 @@ export function disabledCodingTools(tools: readonly string[]): CodingTool[] {
 	return CODING_TOOLS.filter((tool) => !allowed.has(tool));
 }
 
-/** Opens a session named `name` in `plane` for a job; answers its session id. */
+/** Opens a session named `name` in `plane` for a job; `folder` (a path on This device) is where it works. */
 export type SessionOpener = (
 	things: Reference<typeof Things>,
-	args: { readonly plane: string; readonly name: string },
-	ctx: Context,
+	args: { readonly plane: string; readonly name: string; readonly folder?: string },
+	ctx: Ctx<PiRoamPrincipal>,
 ) => Promise<string>;
 
-/** The default opener: a session workspace in the plane, made for the plugin's source. */
-export const openJobSession: SessionOpener = async (things, { plane, name }, ctx) => {
+/** The default opener: a session workspace in the plane, made for the plugin's source; at `folder` when given. */
+export const openJobSession: SessionOpener = async (things, { plane, name, folder }, ctx) => {
+	const input: Record<string, unknown> = {};
+	if (folder !== undefined) {
+		const device = await ctx.get(OneThing, { kind: ThisDevice.name });
+		const machine = await until(device.thing, (value) => value !== "", ctx);
+		input.location = { kind: "folder", location: { machine, folder } };
+	}
 	const { workspace } = await makeWorkspace(
 		things,
 		SessionWorkspace,
-		{ workspace: plane as unknown as WorkspaceId, name, input: {}, by: BY },
+		{ workspace: plane as unknown as WorkspaceId, name, input, by: BY },
 		ctx,
 	);
 	return sessionOf(workspace) as string;
@@ -131,8 +146,13 @@ async function dispatchJob(
 	const run = uuidv7();
 	let session = "";
 	let objective = "";
+	const folder = folderOf(state.scope);
 	try {
-		session = await openSession(things, { plane: state.plane, name }, ctx);
+		session = await openSession(
+			things,
+			{ plane: state.plane, name, ...(folder === undefined ? {} : { folder }) },
+			ctx,
+		);
 		// The mandate's tools: the job's session gets a coding tools settings thing disabling what it doesn't allow.
 		const disabled = disabledCodingTools(state.tools);
 		if (state.tools.length > 0 && disabled.length > 0) {
@@ -156,7 +176,7 @@ async function dispatchJob(
 			maxRounds: state.roundBudget,
 			maxMinutes: state.minuteBudget,
 			verify: state.verify,
-			cwd: state.verifyCwd,
+			cwd: state.verifyCwd !== "" ? state.verifyCwd : (folder ?? ""),
 		});
 		objective = opened.objective;
 		await store.saveJob({ job, state: { ...state, status: "running", session } }, ctx);

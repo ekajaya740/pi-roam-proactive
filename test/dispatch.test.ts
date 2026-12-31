@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { DEFAULT_JOB, JobKind } from "../contract.ts";
-import { disabledCodingTools, dispatchOnce, type SessionOpener } from "../dispatch.ts";
+import { disabledCodingTools, dispatchOnce, folderOf, type SessionOpener } from "../dispatch.ts";
 import { proactivePlugin } from "../plugin.ts";
 import { persistentRunner, type Runner, RunnerUnavailable } from "../runner.ts";
 import pluginServer from "../server.ts";
@@ -245,4 +245,35 @@ it("computes the coding tools a job's mandate tools leave enabled", () => {
 	assert.deepEqual(disabledCodingTools(["read"]), ["write", "edit", "bash"]);
 	assert.deepEqual(disabledCodingTools(["read", "bash"]), ["write", "edit"]);
 	assert.deepEqual(disabledCodingTools(["other"]), ["read", "write", "edit", "bash"]);
+});
+
+it("uses a folder path in the job's scope as the session folder and the default verify folder", async () => {
+	assert.equal(folderOf("/tmp/work"), "/tmp/work");
+	assert.equal(folderOf("~/notes"), "~/notes");
+	assert.equal(folderOf("~"), "~");
+	assert.equal(folderOf("the mail account"), undefined);
+	assert.equal(folderOf(" main "), undefined);
+	await withServer(async (k) => {
+		const job = await k.thingIn(k.pi, "Scoped job");
+		await acceptJob(k, job, { objective: "Work in a folder", scope: "/tmp/work", verify: "true", verifyCwd: "" });
+		const sessions: { readonly plane: string; readonly name: string; readonly folder?: string }[] = [];
+		const opened: Parameters<Runner["open"]>[0][] = [];
+		const runner: Runner = {
+			async open(args) {
+				opened.push(args);
+				return { objective: "obj-1" };
+			},
+			async status() {
+				return { status: "running", round: 1, pauseReason: "", lastError: "", startedAt: 1, deadlineAt: 2 };
+			},
+			async stop() {},
+		};
+		await dispatchOnce(k.host, context, runner, T + 1000, async (_things, args) => {
+			sessions.push(args);
+			return "session-1";
+		});
+		assert.equal(sessions[0]?.folder, "/tmp/work");
+		assert.equal(opened[0]?.cwd, "/tmp/work");
+		assert.equal(opened[0]?.verify, "true");
+	});
 });
