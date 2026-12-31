@@ -4,6 +4,7 @@
 import { defineFacet, invalid, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { serveBoard } from "./board.ts";
 import { TaskKind } from "./contract.ts";
 import { proactivePlugin } from "./plugin.ts";
 import { serveScheduler } from "./scheduler.ts";
@@ -13,6 +14,7 @@ import { serveWebhook } from "./webhook.ts";
 
 export default defineFacet((host) => {
 	serveStore(host);
+	serveBoard(host);
 	serveWebhook(host);
 	serveScheduler(host);
 	thingServer(host, TaskKind, {

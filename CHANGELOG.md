@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0] - 2026-12-31
+
+### Added
+
+- `GET /x/ekajaya.proactive/board`: the tasks as a board feed (version 1), columns Scheduled, Manual and Incomplete,
+  one card per task with its next and last run, for `ekajaya.kanban` or any reader. Signed-in readers only.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

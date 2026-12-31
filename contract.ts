@@ -7,6 +7,9 @@ import { proactivePlugin } from "./plugin.ts";
 /** A task's one view (`ekajaya.proactive.task`). */
 export const TaskView = proactivePlugin.view("task");
 
+/** Where the plugin serves its board feed (`/x/ekajaya.proactive/board`), for `ekajaya.kanban` or any reader. */
+export const BOARD_PATH = proactivePlugin.route("board");
+
 /** What Configure changes: each field left out stays as it is. */
 export const TaskConfig = obj({
 	prompt: opt(str()),

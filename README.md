@@ -9,6 +9,13 @@ conversation as the server (`SessionControl.send`). The run's transcript is the 
   prompt now.
 - A Settings view for the fields, Save, and Run now for a Participant (Write).
 
+## Board feed
+
+`GET /x/ekajaya.proactive/board` answers this plugin's tasks as a board feed (version 1), for `ekajaya.kanban` or any
+other reader: **Scheduled** (an interval), **Manual** (interval 0: only Run now) and **Incomplete** (no prompt or no
+session) columns, one card per task with its thing name, prompt's first line, interval badge, runs today, next due and
+last run. Signed-in readers only; the contract is the JSON alone (see `board.ts`).
+
 ## Webhook
 
 `POST /x/ekajaya.proactive/hook` with `{"task": "<id>", "requestId": "<caller's id>"}` and
