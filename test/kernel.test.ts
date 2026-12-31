@@ -1,0 +1,233 @@
+// The kernel's kinds on the server: a plane comes with its fixed Policy thing (defaults from the architecture note),
+// a job starts as a draft with the default mandate and Accept/Reject move it on; triggers default to a disabled timer;
+// and the ledger tables (events, signals, runs, artifacts, approvals, costs) store their rows.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context, type ThingKind, until } from "@earendil-works/pi-roam/v1";
+import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { DEFAULT_JOB, DEFAULT_POLICY, DEFAULT_TRIGGER, JobKind, Plane, PolicyKind, TriggerKind } from "../contract.ts";
+import { proactivePlugin } from "../plugin.ts";
+import pluginServer from "../server.ts";
+import { KernelStore } from "../store.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const BY = { kind: "plugin", plugin: proactivePlugin.name } as const;
+
+/** Runs `fn` with a kind's server on a fresh host, closing it afterwards. */
+async function withKind<K extends ThingKind>(kind: K, fn: (k: KindServer<K>) => Promise<void>): Promise<void> {
+	const k = await kindServer({ name: proactivePlugin.name, root: ROOT, server: pluginServer }, kind, context);
+	try {
+		await fn(k);
+	} finally {
+		await k.close();
+	}
+}
+
+it("makes a plane with its fixed Policy thing, defaulted, and configures it", async () => {
+	await withKind(PolicyKind, async (k) => {
+		const things = await k.host.get(Things, {}, context);
+		const { workspace: plane } = await makeWorkspace(
+			things,
+			Plane,
+			{ workspace: k.pi, name: "Personal", input: {}, by: BY },
+			context,
+		);
+		const places = await k.things.placesIn(plane, context);
+		const policy = places.find((place) => place.kind === PolicyKind.name);
+		assert.ok(policy, "the plane has its Policy thing");
+		const ann = await k.person("Ann");
+		await k.role(plane, plane, { kind: "person", person: ann.person }, "editor");
+		await k.role(plane, policy.thing, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, plane, policy.thing, async (ref, ctx) => {
+			await until(ref.goals!, (value) => value === DEFAULT_POLICY.goals, within("the default goals", ctx));
+			await until(ref.mode!, (value) => value === DEFAULT_POLICY.mode, within("the default mode", ctx));
+			await until(
+				ref.dailyJobs!,
+				(value) => value === DEFAULT_POLICY.dailyJobs,
+				within("the default daily jobs", ctx),
+			);
+			await ref.configure!({ goals: "ship the kernel", mode: "auto", dailyJobs: 20 }, ctx);
+			await until(ref.goals!, (value) => value === "ship the kernel", within("the goals", ctx));
+			await until(ref.mode!, (value) => value === "auto", within("the mode", ctx));
+			await until(ref.dailyJobs!, (value) => value === 20, within("the daily jobs", ctx));
+			await until(
+				ref.dailyResearch!,
+				(value) => value === DEFAULT_POLICY.dailyResearch,
+				within("the kept daily research", ctx),
+			);
+		});
+	});
+});
+
+it("starts a job as a draft with the default mandate, configures it and accepts it", async () => {
+	await withKind(JobKind, async (k) => {
+		const ann = await k.person("Ann");
+		const job = await k.thingIn(k.pi, "Send the report");
+		await k.role(k.pi, job, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, job, async (ref, ctx) => {
+			await until(ref.status!, (value) => value === "draft", within("the default status", ctx));
+			await until(ref.risk!, (value) => value === DEFAULT_JOB.risk, within("the default risk", ctx));
+			await until(ref.optIn!, (value) => value === DEFAULT_JOB.optIn, within("the default opt-in", ctx));
+			await ref.configure!(
+				{
+					objective: "Send the weekly report",
+					checks: "the email is in Sent",
+					scope: "the mail account",
+					tools: ["email"],
+					risk: "draft",
+					optIn: true,
+				},
+				ctx,
+			);
+			await until(ref.objective!, (value) => value === "Send the weekly report", within("the objective", ctx));
+			await until(ref.tools!, (value) => value.length === 1 && value[0] === "email", within("the tools", ctx));
+			await until(ref.risk!, (value) => value === "draft", within("the risk", ctx));
+			await ref.accept!(ctx);
+			await until(ref.status!, (value) => value === "accepted", within("the accepted status", ctx));
+			await assert.rejects(ref.reject!(ctx), /only a draft job can be rejected/);
+		});
+	});
+});
+
+it("rejects a draft job and refuses to accept it afterwards", async () => {
+	await withKind(JobKind, async (k) => {
+		const ann = await k.person("Ann");
+		const job = await k.thingIn(k.pi, "A bad idea");
+		await k.role(k.pi, job, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, job, async (ref, ctx) => {
+			await ref.reject!(ctx);
+			await until(ref.status!, (value) => value === "rejected", within("the rejected status", ctx));
+			await assert.rejects(ref.accept!(ctx), /only a draft job can be accepted/);
+		});
+	});
+});
+
+it("starts a trigger as a disabled timer, and configures it", async () => {
+	await withKind(TriggerKind, async (k) => {
+		const ann = await k.person("Ann");
+		const trigger = await k.thingIn(k.pi, "Morning check");
+		await k.role(k.pi, trigger, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, trigger, async (ref, ctx) => {
+			await until(ref.source!, (value) => value === DEFAULT_TRIGGER.source, within("the default source", ctx));
+			await until(ref.enabled!, (value) => value === DEFAULT_TRIGGER.enabled, within("the default switch", ctx));
+			await ref.configure!({ source: "webhook", brief: "a saved link", everyMinutes: 15, enabled: true }, ctx);
+			await until(ref.source!, (value) => value === "webhook", within("the source", ctx));
+			await until(ref.brief!, (value) => value === "a saved link", within("the brief", ctx));
+			await until(ref.everyMinutes!, (value) => value === 15, within("the interval", ctx));
+			await until(ref.enabled!, (value) => value === true, within("the switch", ctx));
+		});
+	});
+});
+
+it("lists the things' state for the server's scans, and puts and reads the ledger rows", async () => {
+	await withKind(JobKind, async (k) => {
+		const ann = await k.person("Ann");
+		const job = await k.thingIn(k.pi, "Send the report");
+		await k.role(k.pi, job, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, job, async (ref, ctx) => {
+			await ref.configure!({ objective: "Send the report" }, ctx);
+			await until(ref.objective!, (value) => value === "Send the report", within("the objective", ctx));
+		});
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const jobs = await store.listJobs({}, ctx);
+			assert.equal(jobs.length, 1);
+			assert.equal(jobs[0]?.job, job);
+			assert.equal(jobs[0]?.state.objective, "Send the report");
+			assert.equal(jobs[0]?.state.status, "draft");
+
+			await store.putEvent(
+				{
+					event: "e1",
+					plane: "p1",
+					trigger: "t1",
+					source: "webhook",
+					dedupe: "h1",
+					payload: "{}",
+					receivedAt: 10,
+				},
+				ctx,
+			);
+			await store.putSignal(
+				{
+					signal: "s1",
+					plane: "p1",
+					event: "e1",
+					profile: "relevance",
+					profileVersion: "1",
+					model: "small",
+					decision: "accept",
+					relevance: 3,
+					materiality: 2,
+					economy: 1,
+					reason: "matches the goals",
+					cents: 1,
+					at: 11,
+					job,
+				},
+				ctx,
+			);
+			await store.putRun(
+				{
+					run: "r1",
+					job,
+					plane: "p1",
+					attempt: 1,
+					runner: "persistent",
+					objective: "o1",
+					session: "s1",
+					status: "running",
+					startedAt: 12,
+					endedAt: 0,
+					exitCode: 0,
+					error: "",
+					tokensIn: 0,
+					tokensOut: 0,
+					cents: 0,
+				},
+				ctx,
+			);
+			await store.putArtifact(
+				{ artifact: "a1", job, run: "r1", kind: "file", uri: "file:///tmp/x", sha256: "abc", at: 13 },
+				ctx,
+			);
+			await store.putApproval(
+				{
+					approval: "ap1",
+					job,
+					run: "r1",
+					plane: "p1",
+					action: "send",
+					target: "the email",
+					risk: "write",
+					status: "pending",
+					requestedAt: 14,
+					decidedAt: 0,
+					decidedBy: "",
+					expiresAt: 15,
+				},
+				ctx,
+			);
+			await store.putCost(
+				{ cost: "c1", job, run: "r1", plane: "p1", tokensIn: 100, tokensOut: 50, cents: 2, at: 16 },
+				ctx,
+			);
+
+			assert.equal((await store.events({}, ctx))[0]?.dedupe, "h1");
+			assert.equal((await store.signals({}, ctx))[0]?.decision, "accept");
+			assert.equal((await store.runs({}, ctx))[0]?.runner, "persistent");
+			assert.equal((await store.artifacts({}, ctx))[0]?.sha256, "abc");
+			assert.equal((await store.approvals({}, ctx))[0]?.action, "send");
+			assert.equal((await store.costs({}, ctx))[0]?.cents, 2);
+		}, context);
+	});
+});
+
+it("registers its kinds under the plugin's names", () => {
+	assert.equal(Plane.name, "ekajaya.proactive.plane");
+	assert.equal(PolicyKind.name, "ekajaya.proactive.policy");
+	assert.equal(JobKind.name, "ekajaya.proactive.job");
+	assert.equal(TriggerKind.name, "ekajaya.proactive.trigger");
+});

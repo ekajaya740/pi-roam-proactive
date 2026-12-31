@@ -1,6 +1,20 @@
-// The proactive task kind (`ekajaya.proactive.task`): the prompt a run places, the session it runs in, and how often.
-// Read shows the fields; Configure writes them; Run places one input in that session's main conversation.
-import { editor, int, method, obj, opt, participant, str, viewer } from "@earendil-works/pi-roam/v1";
+// The plugin's contract: the old task kind (`ekajaya.proactive.task`), and the kernel — a plane workspace
+// (`ekajaya.proactive.plane`, titled "Proactive agent") holding its policy, triggers and jobs. A trigger wakes the
+// judgment layer; a job is one authorized unit of work with its checks, mandate, status and budgets.
+import {
+	arr,
+	bool,
+	editor,
+	int,
+	method,
+	obj,
+	oneOf,
+	opt,
+	participant,
+	type Static,
+	str,
+	viewer,
+} from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { proactivePlugin } from "./plugin.ts";
 
@@ -42,6 +56,292 @@ export const TaskKind = proactivePlugin.thing("task", {
 			label: messages.message("tickWrite"),
 			gives: ["read", "configure", "run"],
 			atLeast: participant,
+		},
+	},
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The kernel. A plane is a workspace kind ("Proactive agent"), one per plane (Personal, a repo); inside it live its
+// fixed Policy thing and its Triggers and Jobs. The state of each lives in the plugin's own store (keyed documents,
+// `store.ts`) so the server's loops and the page read the same records.
+
+/** A plane (`ekajaya.proactive.plane`): a workspace holding a plane's policy, triggers, jobs and their sessions. */
+export const Plane = proactivePlugin.workspace("plane", {
+	leaf: false,
+	make: { atLeast: editor, for: "people" },
+	input: obj({}),
+	showsThings: true,
+});
+
+/** What an action may do, lowest risk first: read, draft, write, spend, delete. */
+export const RISK_CLASSES = ["read", "draft", "write", "spend", "delete"] as const;
+
+/** One action's risk class (`RISK_CLASSES`). */
+export const Risk = oneOf("read", "draft", "write", "spend", "delete");
+/** One action's risk class (`RISK_CLASSES`). */
+export type Risk = Static<typeof Risk>;
+
+/** A plane's modes: observe (judge and draft only), auto (per-job opt-in may run unattended). */
+export const PLANE_MODES = ["observe", "auto"] as const;
+
+/** A plane's mode (`PLANE_MODES`). */
+export const PlaneMode = oneOf("observe", "auto");
+/** A plane's mode (`PLANE_MODES`). */
+export type PlaneMode = Static<typeof PlaneMode>;
+
+/** A plane's policy (`ekajaya.proactive.policy`): its goals, mode and budget. One fixed thing in each plane. */
+const policyFields = {
+	/** What this plane is working on: the judgment layer's anchor for relevance. */
+	goals: str(),
+	/** Observe: decisions are drafts only; auto: per-job opt-in may run unattended. */
+	mode: PlaneMode,
+	/** Most jobs accepted a day. */
+	dailyJobs: int(),
+	/** Most research jobs accepted a day. */
+	dailyResearch: int(),
+	/** Token budget of one job. */
+	tokensPerJob: int(),
+	/** Daily spend budget, in cents. */
+	dailyCents: int(),
+	/** At this percent of a daily cap, only explicit and goal-matched jobs run. */
+	throttlePercent: int(),
+};
+
+/** A plane's policy state. */
+export const PolicyState = obj(policyFields);
+/** A plane's policy state. */
+export type PolicyState = Static<typeof PolicyState>;
+
+/** What a new plane's policy starts with (the architecture note's starting budget). */
+export const DEFAULT_POLICY: PolicyState = {
+	goals: "",
+	mode: "observe",
+	dailyJobs: 50,
+	dailyResearch: 10,
+	tokensPerJob: 30_000,
+	dailyCents: 200,
+	throttlePercent: 80,
+};
+
+/** A policy's one view (`ekajaya.proactive.policy`). */
+export const PolicyView = proactivePlugin.view("policy");
+
+/** What Configure changes on a policy: each field left out stays as it is. */
+export const PolicyConfig = obj({
+	goals: opt(str()),
+	mode: opt(PlaneMode),
+	dailyJobs: opt(int()),
+	dailyResearch: opt(int()),
+	tokensPerJob: opt(int()),
+	dailyCents: opt(int()),
+	throttlePercent: opt(int()),
+});
+
+/** A plane's policy: Configure for an Editor; Read gives the fields. */
+export const PolicyKind = proactivePlugin.thing("policy", {
+	version: 1,
+	state: { ...policyFields },
+	methods: {
+		/** Sets the fields given, leaving the others as they are. */
+		configure: method(PolicyConfig),
+	},
+	ticks: {
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["goals", "mode", "dailyJobs", "dailyResearch", "tokensPerJob", "dailyCents", "throttlePercent"],
+			atLeast: viewer,
+		},
+		write: {
+			label: messages.message("tickWrite"),
+			for: "people",
+			gives: ["read", "configure"],
+			atLeast: editor,
+		},
+	},
+});
+
+/** A job's status: proposed, accepted (queued), running, waiting on an approval, done, failed, or rejected. */
+export const JOB_STATUSES = ["draft", "accepted", "running", "waiting", "done", "failed", "rejected"] as const;
+
+/** A job's status (`JOB_STATUSES`). */
+export const JobStatus = oneOf("draft", "accepted", "running", "waiting", "done", "failed", "rejected");
+/** A job's status (`JOB_STATUSES`). */
+export type JobStatus = Static<typeof JobStatus>;
+
+/** A job's state (`ekajaya.proactive.job`): objective, checks, status, and its mandate (scope, tools, risk, budget). */
+const jobFields = {
+	/** What the job is for, in one or more lines. */
+	objective: str(),
+	/** How it is proven done: a command or checks description. */
+	checks: str(),
+	/** Where it is in its life (see `JOB_STATUSES`). */
+	status: JobStatus,
+	/** Allowed to run unattended when the plane's mode is auto. */
+	optIn: bool(),
+	/** The mandate's scope: what it may touch (a folder, a repo, an account). */
+	scope: str(),
+	/** The mandate's tool allowlist. */
+	tools: arr(str()),
+	/** The mandate's risk class: the highest action class allowed unattended. */
+	risk: Risk,
+	/** Token budget of the job's run. */
+	tokenBudget: int(),
+	/** Wall-clock budget of the job's run, in minutes. */
+	minuteBudget: int(),
+	/** Round budget of the job's run. */
+	roundBudget: int(),
+	/** The trigger that produced it ("" when made by hand). */
+	trigger: str(),
+	/** The signal that produced it ("" when made by hand). */
+	signal: str(),
+	/** The job's session, once dispatch made one ("" until then). */
+	session: str(),
+};
+
+/** A job's state. */
+export const JobState = obj(jobFields);
+/** A job's state. */
+export type JobState = Static<typeof JobState>;
+
+/** What a new job starts with: draft, no opt-in, read-only, the default mandate budget. */
+export const DEFAULT_JOB: JobState = {
+	objective: "",
+	checks: "",
+	status: "draft",
+	optIn: false,
+	scope: "",
+	tools: [],
+	risk: "read",
+	tokenBudget: 30_000,
+	minuteBudget: 30,
+	roundBudget: 10,
+	trigger: "",
+	signal: "",
+	session: "",
+};
+
+/** A job's one view (`ekajaya.proactive.job`). */
+export const JobView = proactivePlugin.view("job");
+
+/** What Configure changes on a job: each field left out stays as it is. */
+export const JobConfig = obj({
+	objective: opt(str()),
+	checks: opt(str()),
+	scope: opt(str()),
+	tools: opt(arr(str())),
+	risk: opt(Risk),
+	tokenBudget: opt(int()),
+	minuteBudget: opt(int()),
+	roundBudget: opt(int()),
+	optIn: opt(bool()),
+});
+
+/** One authorized unit of work: Configure, Accept and Reject for an Editor; Read gives the fields. */
+export const JobKind = proactivePlugin.thing("job", {
+	version: 1,
+	make: { atLeast: editor, for: "people" },
+	state: { ...jobFields },
+	methods: {
+		/** Sets the fields given, leaving the others as they are. */
+		configure: method(JobConfig),
+		/** Accepts a draft job: its status becomes accepted (queued). */
+		accept: method(),
+		/** Rejects a draft job: its status becomes rejected. */
+		reject: method(),
+	},
+	ticks: {
+		read: {
+			label: messages.message("tickRead"),
+			gives: [
+				"objective",
+				"checks",
+				"status",
+				"optIn",
+				"scope",
+				"tools",
+				"risk",
+				"tokenBudget",
+				"minuteBudget",
+				"roundBudget",
+				"trigger",
+				"signal",
+				"session",
+			],
+			atLeast: viewer,
+		},
+		write: {
+			label: messages.message("tickWrite"),
+			for: "people",
+			gives: ["read", "configure", "accept", "reject"],
+			atLeast: editor,
+		},
+	},
+});
+
+/** What wakes the judgment layer: a timer or a webhook. */
+export const TRIGGER_SOURCES = ["timer", "webhook"] as const;
+
+/** A trigger's source (`TRIGGER_SOURCES`). */
+export const TriggerSource = oneOf("timer", "webhook");
+/** A trigger's source (`TRIGGER_SOURCES`). */
+export type TriggerSource = Static<typeof TriggerSource>;
+
+/** A trigger's state (`ekajaya.proactive.trigger`): where events come from and the brief they are judged by. */
+const triggerFields = {
+	/** How events arrive: a timer tick or a webhook call. */
+	source: TriggerSource,
+	/** What to look for and why: the judgment layer's brief for this trigger's events. */
+	brief: str(),
+	/** For a timer: minutes between wakes (0: no schedule). */
+	everyMinutes: int(),
+	/** Whether the trigger is live. */
+	enabled: bool(),
+};
+
+/** A trigger's state. */
+export const TriggerState = obj(triggerFields);
+/** A trigger's state. */
+export type TriggerState = Static<typeof TriggerState>;
+
+/** What a new trigger starts with: a disabled timer, no brief, no schedule. */
+export const DEFAULT_TRIGGER: TriggerState = {
+	source: "timer",
+	brief: "",
+	everyMinutes: 0,
+	enabled: false,
+};
+
+/** A trigger's one view (`ekajaya.proactive.trigger`). */
+export const TriggerView = proactivePlugin.view("trigger");
+
+/** What Configure changes on a trigger: each field left out stays as it is. */
+export const TriggerConfig = obj({
+	source: opt(TriggerSource),
+	brief: opt(str()),
+	everyMinutes: opt(int()),
+	enabled: opt(bool()),
+});
+
+/** A trigger: what wakes the judgment layer. Configure for an Editor; Read gives the fields. */
+export const TriggerKind = proactivePlugin.thing("trigger", {
+	version: 1,
+	make: { atLeast: editor, for: "people" },
+	state: { ...triggerFields },
+	methods: {
+		/** Sets the fields given, leaving the others as they are. */
+		configure: method(TriggerConfig),
+	},
+	ticks: {
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["source", "brief", "everyMinutes", "enabled"],
+			atLeast: viewer,
+		},
+		write: {
+			label: messages.message("tickWrite"),
+			for: "people",
+			gives: ["read", "configure"],
+			atLeast: editor,
 		},
 	},
 });

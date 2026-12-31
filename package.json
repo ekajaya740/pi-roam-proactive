@@ -1,7 +1,7 @@
 {
 	"name": "ekajaya-proactive",
-	"version": "0.3.0",
-	"description": "Proactive tasks: interval and webhook runs in Pi Roam sessions",
+	"version": "0.4.0",
+	"description": "Proactive agent kernel in Pi Roam: plane workspaces, policy, triggers, jobs and their ledger, with the interval and webhook tasks",
 	"keywords": [
 		"pi-roam-plugin"
 	],
