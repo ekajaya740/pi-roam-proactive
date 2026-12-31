@@ -69,6 +69,7 @@ const COLUMNS: readonly {
 	{ id: "waiting", title: "Waiting for approval", tone: "warn", state: "paused" },
 	{ id: "done", title: "Done", tone: "ok", state: "done" },
 	{ id: "failed", title: "Failed", tone: "err", state: "paused" },
+	{ id: "stopped", title: "Stopped", tone: "muted", state: "stopped" },
 	{ id: "rejected", title: "Rejected", tone: "muted", state: "stopped" },
 ];
 

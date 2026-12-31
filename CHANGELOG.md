@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.14.0] - 2026-12-31
+
+### Added — gap fixes
+
+- Job controls: `stop` (an accepted job goes back to draft; a running job's run is stopped through
+  `PersistentControl.stop`, or ended here with a failed run when the engine is away) and `retryJob` (a failed,
+  stopped or rejected job is queued as `accepted` again with its session cleared). New status `stopped` (`JOB_STATUSES`,
+  board column "Stopped"); a job whose engine reports `stopped` is closed as `stopped` with outcome `stopped`; JobDoc v5.
+  Stop and Retry buttons on the Job page.
+- Mandate tools enforced: when a job's `tools` is non-empty, dispatch makes a `pi.tools.coding` settings thing in the
+  job's session ("Job tools") disabling the coding tools it doesn't allow (read, write, edit, bash — other tool kinds
+  are not restricted by it).
+- Budget guard: while a job runs, its session's spend (`SessionSpend`) is read on each poll; past the plane's
+  `dailyCents` the engine is stopped, the job becomes `stopped` and its receipt outcome is `budget`.
+- Ledger retention: every dispatch pass prunes ledger rows older than 90 days (`KernelStore.prune`).
+
 ## [0.13.0] - 2026-12-31
 
 ### Added — outbox drafts and release

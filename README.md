@@ -166,6 +166,21 @@ A run can put something in the **outbox** instead of doing it: a Draft thing (`e
   drafts; the Kanban board is unchanged.
 - Outbox rows live as keyed documents (`draft-state`) and are listed by `KernelStore.listDrafts`.
 
+## Controls, enforcement and housekeeping (0.14.0)
+
+- **Stop / Retry**: on the Job page. `stop` sends an accepted job back to `draft`; a running job's run is stopped via
+  `PersistentControl.stop` (or ended here with a failed Run when the engine isn't installed) and closes as `stopped`
+  with outcome `stopped`. `retryJob` queues a failed, stopped or rejected job again as `accepted` with `session`
+  cleared, for a new session and run. `stopped` is a status of its own (board column "Stopped"); JobDoc v5.
+- **Mandate tools**: when `job.tools` is non-empty, dispatch places a `pi.tools.coding` settings thing in the job's
+  session ("Job tools") that disables the coding tools the mandate leaves out (`read`, `write`, `edit`, `bash`; an
+  empty `tools` means all on). Other tool kinds (terminals, subagents, …) are not restricted by it yet.
+- **Budget guard**: while a job runs, its session's spend is read from `SessionSpend` on each poll; when it passes the
+  plane's `dailyCents`, the engine is stopped, the job becomes `stopped` and the receipt outcome is `budget` with the
+  figures in `error`.
+- **Retention**: each dispatch pass prunes ledger rows (events, signals, runs, artifacts, approvals, costs, receipts)
+  older than 90 days.
+
 ## Board feed
 
 `GET /x/ekajaya.proactive/board` answers this plugin's jobs as a board feed (version 1), for `ekajaya.kanban` or any

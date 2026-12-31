@@ -21,6 +21,7 @@ it("puts each job in its status's column, in order, with its work state", () => 
 			row({ status: "waiting" }, "d"),
 			row({ status: "done" }, "e"),
 			row({ status: "failed" }, "f"),
+			row({ status: "stopped" }, "h"),
 			row({ status: "rejected" }, "g"),
 		],
 		new Map([["c", "CI fix"]]),
@@ -30,11 +31,11 @@ it("puts each job in its status's column, in order, with its work state", () => 
 	assert.equal(board.title, "Proactive jobs");
 	assert.deepEqual(
 		board.columns.map((column) => column.id),
-		["draft", "accepted", "running", "waiting", "done", "failed", "rejected"],
+		["draft", "accepted", "running", "waiting", "done", "failed", "stopped", "rejected"],
 	);
 	assert.deepEqual(
 		board.columns.map((column) => column.cards.length),
-		[1, 1, 1, 1, 1, 1, 1],
+		[1, 1, 1, 1, 1, 1, 1, 1],
 	);
 	const running = board.columns[2]?.cards[0];
 	assert.equal(running?.title, "CI fix");

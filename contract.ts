@@ -148,11 +148,20 @@ export const PolicyKind = proactivePlugin.thing("policy", {
 	},
 });
 
-/** A job's status: proposed, accepted (queued), running, waiting on an approval, done, failed, or rejected. */
-export const JOB_STATUSES = ["draft", "accepted", "running", "waiting", "done", "failed", "rejected"] as const;
+/** A job's status: proposed, accepted (queued), running, waiting on an approval, done, failed, stopped, or rejected. */
+export const JOB_STATUSES = [
+	"draft",
+	"accepted",
+	"running",
+	"waiting",
+	"done",
+	"failed",
+	"stopped",
+	"rejected",
+] as const;
 
 /** A job's status (`JOB_STATUSES`). */
-export const JobStatus = oneOf("draft", "accepted", "running", "waiting", "done", "failed", "rejected");
+export const JobStatus = oneOf("draft", "accepted", "running", "waiting", "done", "failed", "stopped", "rejected");
 /** A job's status (`JOB_STATUSES`). */
 export type JobStatus = Static<typeof JobStatus>;
 
@@ -295,7 +304,11 @@ export const JobKind = proactivePlugin.thing("job", {
 		accept: method(),
 		/** Rejects a draft job: its status becomes rejected. */
 		reject: method(),
-		/** The job's history: its runs, receipts, costs and memory notes. */
+		/** Stops a job: an accepted job goes back to draft; a running job's run is stopped. */
+		stop: method(),
+		/** Retries a failed, stopped or rejected job: it is queued (accepted) again for a new run. */
+		retryJob: method(),
+		/** The job's history: its runs, receipts, costs, memory notes and drafts. */
 		history: method(obj({}), JobHistory),
 	},
 	ticks: {
@@ -326,7 +339,7 @@ export const JobKind = proactivePlugin.thing("job", {
 		write: {
 			label: messages.message("tickWrite"),
 			for: "people",
-			gives: ["read", "configure", "accept", "reject"],
+			gives: ["read", "configure", "accept", "reject", "stop", "retryJob"],
 			atLeast: editor,
 		},
 	},

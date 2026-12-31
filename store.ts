@@ -7,6 +7,7 @@ import {
 	type FacetHost,
 	int,
 	keyed,
+	lt,
 	method,
 	obj,
 	type PiRoamPrincipal,
@@ -48,12 +49,12 @@ export const PolicyDoc = proactivePlugin.document("policy-state", {
 
 /**
  * One job's state, by its thing's id. Version 2 added `plane` (the workspace the job lives in); version 3
- * `approvalMinutes`; version 4 `verify` and `verifyCwd`. An older document reads with the defaults for the fields it
- * lacks.
+ * `approvalMinutes`; version 4 `verify` and `verifyCwd`; version 5 adds the `stopped` status. An older document reads
+ * with the defaults for the fields it lacks.
  */
 export const JobDoc = proactivePlugin.document("job-state", {
 	schema: JobState,
-	version: 4,
+	version: 5,
 	keyed: true,
 	persist: true,
 	initial: () => ({ ...DEFAULT_JOB }),
@@ -426,6 +427,8 @@ export const KernelStore = proactivePlugin.local("kernel", {
 		putReceipt: method(ReceiptRow),
 		/** Every receipt. */
 		receipts: method(obj({}), arr(ReceiptRow)),
+		/** Deletes ledger rows older than `before` (events, signals, runs, artifacts, approvals, costs, receipts). */
+		prune: method(obj({ before: int() })),
 		/** Records one memory note (its document's thing id, the job it belongs to). */
 		putMemory: method(MemoryRow),
 		/** Every memory note. */
@@ -638,6 +641,17 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				}, ctx),
 			receipts: (_args, ctx) => self.tx(async (tx) => (await tx.page(receipts, query(Receipts), 1000)).items, ctx),
+			prune: ({ before }, ctx) =>
+				self.tx(async (tx) => {
+					tx.deleteWhere(events, (row) => lt(row.receivedAt, before));
+					tx.deleteWhere(signals, (row) => lt(row.at, before));
+					tx.deleteWhere(runs, (row) => lt(row.startedAt, before));
+					tx.deleteWhere(artifacts, (row) => lt(row.at, before));
+					tx.deleteWhere(approvals, (row) => lt(row.requestedAt, before));
+					tx.deleteWhere(costs, (row) => lt(row.at, before));
+					tx.deleteWhere(receipts, (row) => lt(row.at, before));
+					return null;
+				}, ctx),
 			putMemory: (row, ctx) =>
 				self.tx(async (tx) => {
 					tx.put(memories, row);

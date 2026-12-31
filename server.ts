@@ -24,6 +24,7 @@ import {
 	workspaceServer,
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { PersistentControl } from "ekajaya-persistent/contract";
 import { serveBoard } from "./board.ts";
 import {
 	DEFAULT_DRAFT,
@@ -176,6 +177,7 @@ export default defineFacet((host, self) => {
 			await (await ctx.get(KernelStore, {})).retireJob({ job: thing }, ctx);
 		},
 		implement: ({ thing, self }) => {
+			const runtime = self.registry(ServerRuntime);
 			const store = self.get(KernelStore, {});
 			const record = store.jobs.at(thing);
 			const plane = self.derive([record], ([state]) => state.plane);
@@ -248,6 +250,47 @@ export default defineFacet((host, self) => {
 					const now = await until(record, () => true, ctx);
 					if (now.status !== "draft") throw invalid("args", "only a draft job can be rejected");
 					await store.setJobStatus({ job: thing, status: "rejected" }, ctx);
+					return null;
+				},
+				stop: async (ctx) => {
+					const now = await until(record, () => true, ctx);
+					if (now.status === "accepted") {
+						await store.setJobStatus({ job: thing, status: "draft" }, ctx);
+						return null;
+					}
+					if (now.status !== "running") throw invalid("args", "only an accepted or running job can be stopped");
+					const runs = await store.runs({}, ctx);
+					const run = runs.find((row) => row.job === thing && row.status === "running");
+					if (run === undefined) {
+						await store.setJobStatus({ job: thing, status: "stopped" }, ctx);
+						return null;
+					}
+					// Stop the engine's objective; when the engine is away, end it here so the job isn't left running.
+					let stopped = false;
+					await runtime.value.host.root(async (root) => {
+						try {
+							const control = await root.get(PersistentControl, {});
+							await control.stop({ objective: run.objective }, root);
+							stopped = true;
+						} catch (error) {
+							console.error(`ekajaya.proactive: could not stop the run of job ${thing}`, error);
+						}
+					}, ctx);
+					if (!stopped) {
+						await store.saveJob({ job: thing, state: { ...now, status: "stopped" } }, ctx);
+						await store.putRun(
+							{ ...run, status: "failed", endedAt: Date.now(), error: "stopped (the engine is not here)" },
+							ctx,
+						);
+					}
+					return null;
+				},
+				retryJob: async (ctx) => {
+					const now = await until(record, () => true, ctx);
+					if (now.status !== "failed" && now.status !== "stopped" && now.status !== "rejected") {
+						throw invalid("args", "only a failed, stopped or rejected job can be retried");
+					}
+					await store.saveJob({ job: thing, state: { ...now, status: "accepted", session: "" } }, ctx);
 					return null;
 				},
 				history: async (_args, ctx) => {

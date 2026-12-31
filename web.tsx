@@ -511,6 +511,20 @@ function JobScreen({
 							</Button>
 						</>
 					)}
+					{(status === "accepted" || status === "running") && (
+						<Button data-job-stop pending={action.pending} onClick={() => action.run((ctx) => write.stop(ctx))}>
+							{t("stop")}
+						</Button>
+					)}
+					{(status === "failed" || status === "stopped" || status === "rejected") && (
+						<Button
+							data-job-retry
+							pending={action.pending}
+							onClick={() => action.run((ctx) => write.retryJob(ctx))}
+						>
+							{t("retry")}
+						</Button>
+					)}
 				</>
 			)}
 			<Stack gap="small">

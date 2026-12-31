@@ -293,6 +293,36 @@ it("migrates older job, policy and trigger documents: missing fields take the de
 	});
 });
 
+it("prunes ledger rows older than the cutoff and keeps newer ones", async () => {
+	await withKind(JobKind, async (k) => {
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const event = (id: string, at: number) => ({
+				event: id,
+				plane: "p",
+				trigger: "t",
+				source: "webhook",
+				dedupe: id,
+				payload: "{}",
+				receivedAt: at,
+			});
+			await store.addEvent(event("old", 1_000), ctx);
+			await store.addEvent(event("new", 5_000), ctx);
+			await store.putCost(
+				{ cost: "old-cost", job: "j", run: "r", plane: "p", tokensIn: 0, tokensOut: 0, cents: 1, at: 1_000 },
+				ctx,
+			);
+			await store.prune({ before: 3_000 }, ctx);
+			const left = await store.events({}, ctx);
+			assert.deepEqual(
+				left.map((row) => row.event),
+				["new"],
+			);
+			assert.equal((await store.costs({}, ctx)).length, 0);
+		}, context);
+	});
+});
+
 it("gives a job's history: its runs, receipts, costs and memory notes, oldest first", async () => {
 	await withKind(JobKind, async (k) => {
 		const ann = await k.person("Ann");
@@ -366,6 +396,65 @@ it("gives a job's history: its runs, receipts, costs and memory notes, oldest fi
 			assert.equal(history.drafts.length, 1);
 			assert.equal(history.drafts[0]?.title, "A draft");
 			assert.equal(history.drafts[0]?.status, "pending");
+		});
+	});
+});
+
+it("stops an accepted or running job, and retries a stopped, failed or rejected one", async () => {
+	await withKind(JobKind, async (k) => {
+		const ann = await k.person("Ann");
+		const job = await k.thingIn(k.pi, "Controlled job");
+		await k.role(k.pi, job, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, job, async (ref, ctx) => {
+			await ref.accept!(ctx);
+			await until(ref.status!, (value) => value === "accepted", within("accepted", ctx));
+			await ref.stop!(ctx);
+			await until(ref.status!, (value) => value === "draft", within("back to draft", ctx));
+			await assert.rejects(ref.retryJob!(ctx), /only a failed, stopped or rejected job can be retried/);
+			await ref.reject!(ctx);
+			await until(ref.status!, (value) => value === "rejected", within("rejected", ctx));
+			await ref.retryJob!(ctx);
+			await until(ref.status!, (value) => value === "accepted", within("accepted again", ctx));
+		});
+	});
+	await withKind(JobKind, async (k) => {
+		const ann = await k.person("Ann");
+		const job = await k.thingIn(k.pi, "Running job");
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			await store.saveJob(
+				{ job, state: { ...DEFAULT_JOB, plane: k.pi, objective: "Run", status: "running", session: "s1" } },
+				ctx,
+			);
+			await store.putRun(
+				{
+					run: "run-1",
+					job,
+					plane: k.pi,
+					attempt: 1,
+					runner: "persistent",
+					objective: "obj-1",
+					session: "s1",
+					status: "running",
+					startedAt: 10,
+					endedAt: 0,
+					exitCode: 0,
+					error: "",
+					tokensIn: 0,
+					tokensOut: 0,
+					cents: 0,
+				},
+				ctx,
+			);
+		}, context);
+		await k.role(k.pi, job, { kind: "person", person: ann.person }, "editor");
+		await k.holding(ann, k.pi, job, async (ref, ctx) => {
+			// the engine isn't served here: stop ends the job here and fails its run
+			await ref.stop!(ctx);
+			await until(ref.status!, (value) => value === "stopped", within("stopped", ctx));
+			await ref.retryJob!(ctx);
+			await until(ref.status!, (value) => value === "accepted", within("accepted after retry", ctx));
+			await until(ref.session!, (value) => value === "", within("session cleared", ctx));
 		});
 	});
 });

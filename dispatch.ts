@@ -12,22 +12,33 @@ import {
 	uuidv7,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { makeWorkspace, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { CODING_TOOLS, type CodingTool, CodingToolsKind } from "@earendil-works/pi-roam/v1/tools";
 import type { JobState } from "./contract.ts";
 import { proactivePlugin } from "./plugin.ts";
-import { recordOutcome } from "./receipts.ts";
+import { recordOutcome, spentCents } from "./receipts.ts";
 import { persistentRunner, type Runner, RunnerUnavailable } from "./runner.ts";
 import { KernelStore, type RunRow } from "./store.ts";
 
 /** How often the dispatch loop looks for accepted and running jobs, in milliseconds. */
 export const DISPATCH_TICK_MS = 10_000;
 
+/** How long ledger rows (events, signals, runs, receipts, costs, ...) are kept before pruning, in milliseconds (90 days). */
+export const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+
 /** The dispatch loop: no state of its own; it starts the timer when served. */
 export const DispatchLoop = proactivePlugin.local("dispatch", { version: 1, params: {}, members: {} });
 
 /** The plugin's make of things: an automated source, cleaned up with it. */
 const BY = { kind: "plugin", plugin: proactivePlugin.name } as const;
+
+/** The coding tools a job's mandate `tools` leaves out: empty when `tools` is empty (all allowed). */
+export function disabledCodingTools(tools: readonly string[]): CodingTool[] {
+	if (tools.length === 0) return [];
+	const allowed = new Set(tools);
+	return CODING_TOOLS.filter((tool) => !allowed.has(tool));
+}
 
 /** Opens a session named `name` in `plane` for a job; answers its session id. */
 export type SessionOpener = (
@@ -87,6 +98,7 @@ export async function dispatchOnce(
 	await host.root(async (root) => {
 		const store = await root.get(KernelStore, {});
 		const things = await root.get(Things, {});
+		await store.prune({ before: now - RETENTION_MS }, root);
 		const jobs = await store.listJobs({}, root);
 		const runs = await store.runs({}, root);
 		for (const { job, state } of jobs) {
@@ -121,6 +133,21 @@ async function dispatchJob(
 	let objective = "";
 	try {
 		session = await openSession(things, { plane: state.plane, name }, ctx);
+		// The mandate's tools: the job's session gets a coding tools settings thing disabling what it doesn't allow.
+		const disabled = disabledCodingTools(state.tools);
+		if (state.tools.length > 0 && disabled.length > 0) {
+			await makeThing(
+				things,
+				CodingToolsKind,
+				{
+					workspace: session as unknown as WorkspaceId,
+					name: "Job tools",
+					input: { disabled },
+					by: BY,
+				},
+				ctx,
+			);
+		}
 		const opened = await runner.open({
 			workspace: state.plane,
 			name,
@@ -204,10 +231,40 @@ async function pollRun(
 		console.error(`ekajaya.proactive: could not read the run of job ${job}`, error);
 		return;
 	}
-	if (status.status === "running") return;
+	if (status.status === "running") {
+		// Budget guard: a running job's session whose spend is past the plane's daily cents is stopped.
+		const cents = await spentCents(state.session, ctx);
+		if (cents !== undefined) {
+			const policies = await store.listPolicies({}, ctx);
+			const policy = policies.find((row) => row.state.plane === state.plane)?.state;
+			if (policy !== undefined && cents > policy.dailyCents) {
+				await runner.stop({ objective: run.objective }).catch(() => undefined);
+				await store.saveJob({ job, state: { ...state, status: "stopped" } }, ctx);
+				await recordOutcome(
+					things,
+					store,
+					{
+						job,
+						state,
+						run,
+						outcome: "budget",
+						error: `daily budget spent: ${cents}¢ > ${policy.dailyCents}¢`,
+						now,
+					},
+					ctx,
+				);
+			}
+		}
+		return;
+	}
 	if (status.status === "done") {
 		await store.saveJob({ job, state: { ...state, status: "done" } }, ctx);
 		await recordOutcome(things, store, { job, state, run, outcome: "done", error: "", now }, ctx);
+		return;
+	}
+	if (status.status === "stopped") {
+		await store.saveJob({ job, state: { ...state, status: "stopped" } }, ctx);
+		await recordOutcome(things, store, { job, state, run, outcome: "stopped", error: "", now }, ctx);
 		return;
 	}
 	const outcome = status.pauseReason !== "" ? status.pauseReason : status.status !== "" ? status.status : "ended";

@@ -7,13 +7,14 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { DEFAULT_JOB, JobKind } from "../contract.ts";
-import { dispatchOnce, type SessionOpener } from "../dispatch.ts";
+import { disabledCodingTools, dispatchOnce, type SessionOpener } from "../dispatch.ts";
 import { proactivePlugin } from "../plugin.ts";
 import { persistentRunner, type Runner, RunnerUnavailable } from "../runner.ts";
 import pluginServer from "../server.ts";
 import { KernelStore } from "../store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const T = Date.now();
 
 async function withServer(fn: (k: KindServer<typeof JobKind>) => Promise<void>): Promise<void> {
 	const k = await kindServer({ name: proactivePlugin.name, root: ROOT, server: pluginServer }, JobKind, context);
@@ -59,7 +60,7 @@ it("dispatches an accepted job: opens a session, opens the objective, records th
 			sessions.push(`${args.plane}:${args.name}`);
 			return "session-1";
 		};
-		await dispatchOnce(k.host, context, runner, 1000, openSession);
+		await dispatchOnce(k.host, context, runner, T + 1000, openSession);
 		assert.deepEqual(sessions, [`${k.pi}:Send the weekly report`]);
 		assert.deepEqual(opened, [
 			{
@@ -85,7 +86,7 @@ it("dispatches an accepted job: opens a session, opens the objective, records th
 			assert.equal(runs[0]?.objective, "obj-1");
 			assert.equal(runs[0]?.session, "session-1");
 			assert.equal(runs[0]?.attempt, 1);
-			assert.equal(runs[0]?.startedAt, 1000);
+			assert.equal(runs[0]?.startedAt, T + 1000);
 			assert.equal(runs[0]?.job, job);
 		}, context);
 	});
@@ -120,8 +121,8 @@ it("closes a running job when the engine reports done, and fails it on a pause w
 			},
 			async stop() {},
 		};
-		await dispatchOnce(k.host, context, runner, 1000, async () => "session-1");
-		await dispatchOnce(k.host, context, runner, 2000, async () => "session-1");
+		await dispatchOnce(k.host, context, runner, T + 1000, async () => "session-1");
+		await dispatchOnce(k.host, context, runner, T + 2000, async () => "session-1");
 		await k.host.root(async (ctx) => {
 			const store = await ctx.get(KernelStore, {});
 			const jobs = await store.listJobs({}, ctx);
@@ -132,7 +133,7 @@ it("closes a running job when the engine reports done, and fails it on a pause w
 			assert.equal(runs.length, 2);
 			const doneRun = runs.find((row) => row.job === doneJob)!;
 			assert.equal(doneRun.status, "done");
-			assert.equal(doneRun.endedAt, 2000);
+			assert.equal(doneRun.endedAt, T + 2000);
 			const failedRun = runs.find((row) => row.job === failedJob)!;
 			assert.equal(failedRun.status, "failed");
 			assert.equal(failedRun.error, "round-limit");
@@ -141,7 +142,7 @@ it("closes a running job when the engine reports done, and fails it on a pause w
 			const doneReceipt = receipts.find((row) => row.job === doneJob)!;
 			assert.equal(doneReceipt.outcome, "done");
 			assert.equal(doneReceipt.verified, false);
-			assert.equal(doneReceipt.at, 2000);
+			assert.equal(doneReceipt.at, T + 2000);
 			const failedReceipt = receipts.find((row) => row.job === failedJob)!;
 			assert.equal(failedReceipt.outcome, "round-limit");
 			assert.equal(failedReceipt.error, "round-limit");
@@ -162,7 +163,7 @@ it("fails a job and records the failed run when opening fails; leaves it accepte
 			},
 			async stop() {},
 		};
-		await dispatchOnce(k.host, context, failing, 500, async () => "session-1");
+		await dispatchOnce(k.host, context, failing, T + 500, async () => "session-1");
 		await k.host.root(async (ctx) => {
 			const store = await ctx.get(KernelStore, {});
 			const row = (await store.listJobs({}, ctx)).find((entry) => entry.job === job)!;
@@ -184,7 +185,7 @@ it("fails a job and records the failed run when opening fails; leaves it accepte
 			},
 			async stop() {},
 		};
-		await dispatchOnce(k.host, context, away, 600, async () => "session-2");
+		await dispatchOnce(k.host, context, away, T + 600, async () => "session-2");
 		await k.host.root(async (ctx) => {
 			const store = await ctx.get(KernelStore, {});
 			const row = (await store.listJobs({}, ctx)).find((entry) => entry.job === job2)!;
@@ -211,4 +212,37 @@ it("the persistent runner reports RunnerUnavailable when the engine plugin is no
 			RunnerUnavailable,
 		);
 	});
+});
+
+it("stops a job whose engine reports stopped, with a stopped receipt", async () => {
+	await withServer(async (k) => {
+		const job = await k.thingIn(k.pi, "Stopped job");
+		await acceptJob(k, job, { objective: "Stop me" });
+		const runner: Runner = {
+			async open() {
+				return { objective: "obj-s" };
+			},
+			async status() {
+				return { status: "stopped", round: 1, pauseReason: "user", lastError: "", startedAt: 1, deadlineAt: 2 };
+			},
+			async stop() {},
+		};
+		await dispatchOnce(k.host, context, runner, T + 1000, async () => "session-1");
+		await dispatchOnce(k.host, context, runner, T + 2000, async () => "session-1");
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const row = (await store.listJobs({}, ctx)).find((entry) => entry.job === job)!;
+			assert.equal(row.state.status, "stopped");
+			const receipt = (await store.receipts({}, ctx)).find((entry) => entry.job === job)!;
+			assert.equal(receipt.outcome, "stopped");
+		}, context);
+	});
+});
+
+it("computes the coding tools a job's mandate tools leave enabled", () => {
+	assert.deepEqual(disabledCodingTools([]), []);
+	assert.deepEqual(disabledCodingTools(["read", "write", "edit", "bash"]), []);
+	assert.deepEqual(disabledCodingTools(["read"]), ["write", "edit", "bash"]);
+	assert.deepEqual(disabledCodingTools(["read", "bash"]), ["write", "edit"]);
+	assert.deepEqual(disabledCodingTools(["other"]), ["read", "write", "edit", "bash"]);
 });

@@ -81,7 +81,7 @@ export function memoryMarkdown(args: {
 }
 
 /** The session's total spend in cents, or `undefined` when its spend can't be read (no worker, none known). */
-async function spentCents(session: string, root: Ctx<PiRoamPrincipal>): Promise<number | undefined> {
+export async function spentCents(session: string, root: Ctx<PiRoamPrincipal>): Promise<number | undefined> {
 	if (session === "") return undefined;
 	try {
 		const ref = await root.get(SessionSpend, { session: session as unknown as SessionId });
