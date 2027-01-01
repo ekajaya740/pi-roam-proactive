@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.17.0] - 2026-12-31
+
+### Changed — action feedback and a clearer job/run separation
+
+- Pages now confirm actions: Save shows a "Saved" chip (and "Unsaved changes" while the card differs from what is
+  stored; Save stays disabled until something changed); Accept, Reject, Stop, Retry, Release and Discard each flash
+  their confirmation.
+- A run's session is named `Run #<attempt> — <objective first line>` and its persistent Objective thing is made
+  inside the job's session (not in the plane), so the plane lists jobs rather than engine rows.
+- Memory notes are named `Memory — <objective first line> · run #<attempt>` and are skipped for engine restarts
+  (not a run outcome).
+- Policy, Job, Trigger and Draft pages restyled with the platform rows, chips, fields and action rows.
+
 ## [0.16.0] - 2026-12-31
 
 ### Changed — scope as a folder, verify folder fallback
