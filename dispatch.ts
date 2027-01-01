@@ -145,7 +145,6 @@ async function dispatchJob(
 	now: number,
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<void> {
-	const name = firstLine(state.objective, 60) || "Job";
 	const runLabel = `Run #${attempt} — ${firstLine(state.objective, 44) || "Job"}`;
 	const run = uuidv7();
 	let session = "";
