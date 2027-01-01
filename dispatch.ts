@@ -49,12 +49,15 @@ export function disabledCodingTools(tools: readonly string[]): CodingTool[] {
 	return CODING_TOOLS.filter((tool) => !allowed.has(tool));
 }
 
+/** A job session opened in the plane: its workspace (which holds the run's internal things) and its session id. */
+export type OpenedSession = { readonly workspace: string; readonly session: string };
+
 /** Opens a session named `name` in `plane` for a job; `folder` (a path on This device) is where it works. */
 export type SessionOpener = (
 	things: Reference<typeof Things>,
 	args: { readonly plane: string; readonly name: string; readonly folder?: string },
 	ctx: Ctx<PiRoamPrincipal>,
-) => Promise<string>;
+) => Promise<OpenedSession>;
 
 /** The default opener: a session workspace in the plane, made for the plugin's source; at `folder` when given. */
 export const openJobSession: SessionOpener = async (things, { plane, name, folder }, ctx) => {
@@ -70,7 +73,7 @@ export const openJobSession: SessionOpener = async (things, { plane, name, folde
 		{ workspace: plane as unknown as WorkspaceId, name, input, by: BY },
 		ctx,
 	);
-	return sessionOf(workspace) as string;
+	return { workspace: workspace as string, session: sessionOf(workspace) as string };
 };
 
 /** Starts the dispatch loop; stops with the facet. */
@@ -143,16 +146,19 @@ async function dispatchJob(
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<void> {
 	const name = firstLine(state.objective, 60) || "Job";
+	const runLabel = `Run #${attempt} — ${firstLine(state.objective, 44) || "Job"}`;
 	const run = uuidv7();
 	let session = "";
 	let objective = "";
 	const folder = folderOf(state.scope);
 	try {
-		session = await openSession(
+		// The session is named for the attempt so it doesn't read like the job itself in the rail.
+		const openedSession = await openSession(
 			things,
-			{ plane: state.plane, name, ...(folder === undefined ? {} : { folder }) },
+			{ plane: state.plane, name: runLabel, ...(folder === undefined ? {} : { folder }) },
 			ctx,
 		);
+		session = openedSession.session;
 		// The mandate's tools: the job's session gets a coding tools settings thing disabling what it doesn't allow.
 		const disabled = disabledCodingTools(state.tools);
 		if (state.tools.length > 0 && disabled.length > 0) {
@@ -168,9 +174,10 @@ async function dispatchJob(
 				ctx,
 			);
 		}
+		// The engine's objective lives inside the job's session, not in the plane: the plane lists jobs, not runs.
 		const opened = await runner.open({
-			workspace: state.plane,
-			name,
+			workspace: openedSession.workspace,
+			name: `Run #${attempt}`,
 			objective: state.objective,
 			session,
 			maxRounds: state.roundBudget,

@@ -135,6 +135,7 @@ export async function recordOutcome(
 		},
 		root,
 	);
+	if (outcome === "restarted") return;
 	try {
 		const signals = await store.signals({}, root);
 		const signal = signals.find((row) => row.signal === state.signal);
@@ -159,7 +160,7 @@ export async function recordOutcome(
 					}),
 		});
 		const line = state.objective.trim().split("\n")[0]?.trim() ?? "";
-		const name = `Memory — ${line === "" ? "job" : line.slice(0, 80)}`;
+		const name = `Memory — ${line === "" ? "job" : line.slice(0, 60)} · run #${run.attempt}`;
 		const memory = await makeThing(
 			things,
 			DocumentKind,

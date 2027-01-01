@@ -58,14 +58,14 @@ it("dispatches an accepted job: opens a session, opens the objective, records th
 		const sessions: string[] = [];
 		const openSession: SessionOpener = async (_things, args) => {
 			sessions.push(`${args.plane}:${args.name}`);
-			return "session-1";
+			return { workspace: "ws-1", session: "session-1" };
 		};
 		await dispatchOnce(k.host, context, runner, T + 1000, openSession);
-		assert.deepEqual(sessions, [`${k.pi}:Send the weekly report`]);
+		assert.deepEqual(sessions, [`${k.pi}:Run #1 — Send the weekly report`]);
 		assert.deepEqual(opened, [
 			{
-				workspace: k.pi,
-				name: "Send the weekly report",
+				workspace: "ws-1",
+				name: "Run #1",
 				objective: "Send the weekly report",
 				session: "session-1",
 				maxRounds: 4,
@@ -121,8 +121,8 @@ it("closes a running job when the engine reports done, and fails it on a pause w
 			},
 			async stop() {},
 		};
-		await dispatchOnce(k.host, context, runner, T + 1000, async () => "session-1");
-		await dispatchOnce(k.host, context, runner, T + 2000, async () => "session-1");
+		await dispatchOnce(k.host, context, runner, T + 1000, async () => ({ workspace: "ws-1", session: "session-1" }));
+		await dispatchOnce(k.host, context, runner, T + 2000, async () => ({ workspace: "ws-1", session: "session-1" }));
 		await k.host.root(async (ctx) => {
 			const store = await ctx.get(KernelStore, {});
 			const jobs = await store.listJobs({}, ctx);
@@ -163,7 +163,7 @@ it("fails a job and records the failed run when opening fails; leaves it accepte
 			},
 			async stop() {},
 		};
-		await dispatchOnce(k.host, context, failing, T + 500, async () => "session-1");
+		await dispatchOnce(k.host, context, failing, T + 500, async () => ({ workspace: "ws-1", session: "session-1" }));
 		await k.host.root(async (ctx) => {
 			const store = await ctx.get(KernelStore, {});
 			const row = (await store.listJobs({}, ctx)).find((entry) => entry.job === job)!;
@@ -185,7 +185,7 @@ it("fails a job and records the failed run when opening fails; leaves it accepte
 			},
 			async stop() {},
 		};
-		await dispatchOnce(k.host, context, away, T + 600, async () => "session-2");
+		await dispatchOnce(k.host, context, away, T + 600, async () => ({ workspace: "ws-2", session: "session-2" }));
 		await k.host.root(async (ctx) => {
 			const store = await ctx.get(KernelStore, {});
 			const row = (await store.listJobs({}, ctx)).find((entry) => entry.job === job2)!;
@@ -227,8 +227,8 @@ it("stops a job whose engine reports stopped, with a stopped receipt", async () 
 			},
 			async stop() {},
 		};
-		await dispatchOnce(k.host, context, runner, T + 1000, async () => "session-1");
-		await dispatchOnce(k.host, context, runner, T + 2000, async () => "session-1");
+		await dispatchOnce(k.host, context, runner, T + 1000, async () => ({ workspace: "ws-1", session: "session-1" }));
+		await dispatchOnce(k.host, context, runner, T + 2000, async () => ({ workspace: "ws-1", session: "session-1" }));
 		await k.host.root(async (ctx) => {
 			const store = await ctx.get(KernelStore, {});
 			const row = (await store.listJobs({}, ctx)).find((entry) => entry.job === job)!;
@@ -270,7 +270,7 @@ it("uses a folder path in the job's scope as the session folder and the default 
 		};
 		await dispatchOnce(k.host, context, runner, T + 1000, async (_things, args) => {
 			sessions.push(args);
-			return "session-1";
+			return { workspace: "ws-1", session: "session-1" };
 		});
 		assert.equal(sessions[0]?.folder, "/tmp/work");
 		assert.equal(opened[0]?.cwd, "/tmp/work");

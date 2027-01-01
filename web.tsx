@@ -200,6 +200,39 @@ function LineField({
 	);
 }
 
+/** A confirmation of the last action, cleared by itself after a few seconds. */
+function useFlash(): readonly [string, (text: string) => void] {
+	const [flash, setFlash] = useState("");
+	useEffect(() => {
+		if (flash === "") return;
+		const timer = setTimeout(() => setFlash(""), 4000);
+		return () => clearTimeout(timer);
+	}, [flash]);
+	return [flash, setFlash];
+}
+
+/** The action row's feedback: the last action's confirmation, or that the card has unsaved changes. */
+function ActionStatus({ flash, dirty }: { readonly flash: string; readonly dirty: boolean }) {
+	const { t } = useMessages(messages);
+	if (flash !== "") {
+		return (
+			<output data-action-flash={flash}>
+				<Chip.Root density="compact" semantic="positive" variant="soft">
+					<Chip.Label>{flash}</Chip.Label>
+				</Chip.Root>
+			</output>
+		);
+	}
+	if (!dirty) return null;
+	return (
+		<output data-action-dirty="">
+			<Chip.Root density="compact" semantic="warning" variant="soft">
+				<Chip.Label>{t("unsaved")}</Chip.Label>
+			</Chip.Root>
+		</output>
+	);
+}
+
 /** A plane's policy: its goals, mode, limits and decider; Save for an editor. */
 function PolicyScreen({
 	held,
@@ -243,10 +276,43 @@ function PolicyScreen({
 	const [nextApprovalMinutes, setNextApprovalMinutes] = useState(String(approvalMinutes));
 	const [nextDeciderUrl, setNextDeciderUrl] = useState(deciderUrl);
 	const [nextDeciderModel, setNextDeciderModel] = useState(deciderModel);
+	const [flash, showFlash] = useFlash();
 	const modes: readonly PickOption<typeof mode>[] = [
 		{ value: "observe", label: t("observe") },
 		{ value: "auto", label: t("auto") },
 	];
+	const dirty =
+		nextGoals !== goals ||
+		nextMode !== mode ||
+		nextDailyJobs !== String(dailyJobs) ||
+		nextDailyResearch !== String(dailyResearch) ||
+		nextTokensPerJob !== String(tokensPerJob) ||
+		nextDailyCents !== String(dailyCents) ||
+		nextThrottlePercent !== String(throttlePercent) ||
+		nextApprovalMinutes !== String(approvalMinutes) ||
+		nextDeciderUrl !== deciderUrl ||
+		nextDeciderModel !== deciderModel;
+	const save = async () => {
+		if (write === undefined) return;
+		const result = await action.run((ctx) =>
+			write.configure(
+				{
+					goals: nextGoals,
+					mode: nextMode,
+					dailyJobs: Number(nextDailyJobs) || 0,
+					dailyResearch: Number(nextDailyResearch) || 0,
+					tokensPerJob: Number(nextTokensPerJob) || 0,
+					dailyCents: Number(nextDailyCents) || 0,
+					throttlePercent: Number(nextThrottlePercent) || 0,
+					approvalMinutes: Number(nextApprovalMinutes) || 15,
+					deciderUrl: nextDeciderUrl,
+					deciderModel: nextDeciderModel,
+				},
+				ctx,
+			),
+		);
+		if (result.kind === "done") showFlash(t("saved"));
+	};
 	return (
 		<Stack gap="medium">
 			<Field.Root>
@@ -331,33 +397,11 @@ function PolicyScreen({
 				/>
 			</RowList>
 			{write !== undefined && (
-				<Stack direction="row" gap="small">
-					<Button
-						data-policy-save
-						hierarchy="primary"
-						pending={action.pending}
-						onClick={() =>
-							action.run((ctx) =>
-								write.configure(
-									{
-										goals: nextGoals,
-										mode: nextMode,
-										dailyJobs: Number(nextDailyJobs) || 0,
-										dailyResearch: Number(nextDailyResearch) || 0,
-										tokensPerJob: Number(nextTokensPerJob) || 0,
-										dailyCents: Number(nextDailyCents) || 0,
-										throttlePercent: Number(nextThrottlePercent) || 0,
-										approvalMinutes: Number(nextApprovalMinutes) || 15,
-										deciderUrl: nextDeciderUrl,
-										deciderModel: nextDeciderModel,
-									},
-									ctx,
-								),
-							)
-						}
-					>
+				<Stack align="center" direction="row" gap="small" wrap="wrap">
+					<Button data-policy-save disabled={!dirty} hierarchy="primary" pending={action.pending} onClick={save}>
 						{t("save")}
 					</Button>
+					<ActionStatus dirty={dirty} flash={flash} />
 				</Stack>
 			)}
 			<ErrorLine text={action.error} />
@@ -410,6 +454,7 @@ function JobScreen({
 	const links = useLinks();
 	const read = held.can.read;
 	const { t } = useMessages(messages);
+	const [flash, showFlash] = useFlash();
 	const [history, setHistory] = useState<JobHistory | undefined>(undefined);
 	const loadHistory = () => {
 		if (read === undefined) return;
@@ -455,16 +500,51 @@ function JobScreen({
 		research: nextResearch,
 		optIn: nextOptIn,
 	});
-	const save = () => {
+	const parsedTools = nextTools
+		.split(",")
+		.map((name) => name.trim())
+		.filter((name) => name !== "");
+	const dirty =
+		nextObjective !== objective ||
+		nextChecks !== checks ||
+		nextVerify !== verify ||
+		nextVerifyCwd !== verifyCwd ||
+		nextScope !== scope ||
+		parsedTools.join(",") !== tools.join(",") ||
+		nextRisk !== risk ||
+		nextTokenBudget !== String(tokenBudget) ||
+		nextMinuteBudget !== String(minuteBudget) ||
+		nextRoundBudget !== String(roundBudget) ||
+		nextApprovalMinutes !== String(approvalMinutes) ||
+		nextOptIn !== optIn ||
+		nextResearch !== research;
+	const save = async () => {
 		if (write === undefined) return;
-		action.run((ctx) => write.configure(config(), ctx));
+		const result = await action.run((ctx) => write.configure(config(), ctx));
+		if (result.kind === "done") showFlash(t("saved"));
 	};
-	const accept = () => {
+	const accept = async () => {
 		if (write === undefined) return;
-		action.run(async (ctx) => {
+		const result = await action.run(async (ctx) => {
 			await write.configure(config(), ctx);
 			return write.accept(ctx);
 		});
+		if (result.kind === "done") showFlash(t("acceptedFlash"));
+	};
+	const reject = async () => {
+		if (write === undefined) return;
+		const result = await action.run((ctx) => write.reject(ctx));
+		if (result.kind === "done") showFlash(t("rejectedFlash"));
+	};
+	const stop = async () => {
+		if (write === undefined) return;
+		const result = await action.run((ctx) => write.stop(ctx));
+		if (result.kind === "done") showFlash(t("stoppedFlash"));
+	};
+	const retry = async () => {
+		if (write === undefined) return;
+		const result = await action.run((ctx) => write.retryJob(ctx));
+		if (result.kind === "done") showFlash(t("queuedFlash"));
 	};
 	const canAct = status === "draft";
 	const canStop = status === "accepted" || status === "running";
@@ -483,7 +563,7 @@ function JobScreen({
 				<ValueRow data={{ "data-job-status": "" }} label={t("status")} value={<StatusChip status={status} />} />
 			</RowList>
 			{write !== undefined && (
-				<Stack direction="row" gap="small" wrap="wrap">
+				<Stack align="center" direction="row" gap="small" wrap="wrap">
 					{canAct && (
 						<>
 							<Button
@@ -496,7 +576,13 @@ function JobScreen({
 							>
 								{t("accept")}
 							</Button>
-							<Button data-job-save hierarchy="secondary" pending={action.pending} onClick={save}>
+							<Button
+								data-job-save
+								disabled={!dirty}
+								hierarchy="secondary"
+								pending={action.pending}
+								onClick={save}
+							>
 								{t("save")}
 							</Button>
 							<Button
@@ -504,7 +590,7 @@ function JobScreen({
 								hierarchy="tertiary"
 								pending={action.pending}
 								semantic="negative"
-								onClick={() => action.run((ctx) => write.reject(ctx))}
+								onClick={reject}
 							>
 								{t("reject")}
 							</Button>
@@ -513,6 +599,7 @@ function JobScreen({
 					{!canAct && (
 						<Button
 							data-job-save
+							disabled={!dirty}
 							hierarchy={canRetry ? "secondary" : "primary"}
 							pending={action.pending}
 							onClick={save}
@@ -527,7 +614,7 @@ function JobScreen({
 							iconStart={<StopCircleIcon />}
 							pending={action.pending}
 							semantic="negative"
-							onClick={() => action.run((ctx) => write.stop(ctx))}
+							onClick={stop}
 						>
 							{t("stop")}
 						</Button>
@@ -538,11 +625,12 @@ function JobScreen({
 							hierarchy="primary"
 							iconStart={<RestartAltIcon />}
 							pending={action.pending}
-							onClick={() => action.run((ctx) => write.retryJob(ctx))}
+							onClick={retry}
 						>
 							{t("retry")}
 						</Button>
 					)}
+					<ActionStatus dirty={dirty} flash={flash} />
 				</Stack>
 			)}
 			<Field.Root>
@@ -769,10 +857,31 @@ function TriggerScreen({ held }: ThingViewProps<typeof TriggerKind, ["source", "
 	const [nextBrief, setNextBrief] = useState(brief);
 	const [nextEveryMinutes, setNextEveryMinutes] = useState(String(everyMinutes));
 	const [nextEnabled, setNextEnabled] = useState(enabled);
+	const [flash, showFlash] = useFlash();
 	const sources: readonly PickOption<typeof source>[] = [
 		{ value: "timer", label: t("sourceTimer") },
 		{ value: "webhook", label: t("sourceWebhook") },
 	];
+	const dirty =
+		nextSource !== source ||
+		nextBrief !== brief ||
+		nextEveryMinutes !== String(everyMinutes) ||
+		nextEnabled !== enabled;
+	const save = async () => {
+		if (write === undefined) return;
+		const result = await action.run((ctx) =>
+			write.configure(
+				{
+					source: nextSource,
+					brief: nextBrief,
+					everyMinutes: Number(nextEveryMinutes) || 0,
+					enabled: nextEnabled,
+				},
+				ctx,
+			),
+		);
+		if (result.kind === "done") showFlash(t("saved"));
+	};
 	return (
 		<Stack gap="medium">
 			<Field.Root>
@@ -812,27 +921,11 @@ function TriggerScreen({ held }: ThingViewProps<typeof TriggerKind, ["source", "
 				/>
 			</RowList>
 			{write !== undefined && (
-				<Stack direction="row" gap="small">
-					<Button
-						data-trigger-save
-						hierarchy="primary"
-						pending={action.pending}
-						onClick={() =>
-							action.run((ctx) =>
-								write.configure(
-									{
-										source: nextSource,
-										brief: nextBrief,
-										everyMinutes: Number(nextEveryMinutes) || 0,
-										enabled: nextEnabled,
-									},
-									ctx,
-								),
-							)
-						}
-					>
+				<Stack align="center" direction="row" gap="small" wrap="wrap">
+					<Button data-trigger-save disabled={!dirty} hierarchy="primary" pending={action.pending} onClick={save}>
 						{t("save")}
 					</Button>
+					<ActionStatus dirty={dirty} flash={flash} />
 				</Stack>
 			)}
 			<ErrorLine text={action.error} />
@@ -1007,6 +1100,17 @@ function DraftScreen({
 	const action = useAction(held);
 	const links = useLinks();
 	const { t } = useMessages(messages);
+	const [flash, showFlash] = useFlash();
+	const release = async () => {
+		if (write === undefined) return;
+		const result = await action.run((ctx) => write.releaseDraft(ctx));
+		if (result.kind === "done") showFlash(t("releasedFlash"));
+	};
+	const discard = async () => {
+		if (write === undefined) return;
+		const result = await action.run((ctx) => write.discardDraft(ctx));
+		if (result.kind === "done") showFlash(t("discardedFlash"));
+	};
 	return (
 		<Stack gap="medium">
 			<RowList>
@@ -1036,15 +1140,16 @@ function DraftScreen({
 					{content}
 				</pre>
 			</Card>
+			{flash !== "" && <ActionStatus dirty={false} flash={flash} />}
 			{write !== undefined && status === "pending" && (
-				<Stack direction="row" gap="small" wrap="wrap">
+				<Stack align="center" direction="row" gap="small" wrap="wrap">
 					<Button
 						data-draft-release
 						hierarchy="primary"
 						iconStart={<CheckIcon />}
 						pending={action.pending}
 						semantic="positive"
-						onClick={() => action.run((ctx) => write.releaseDraft(ctx))}
+						onClick={release}
 					>
 						{t("release")}
 					</Button>
@@ -1054,7 +1159,7 @@ function DraftScreen({
 						iconStart={<DeleteIcon />}
 						pending={action.pending}
 						semantic="negative"
-						onClick={() => action.run((ctx) => write.discardDraft(ctx))}
+						onClick={discard}
 					>
 						{t("discard")}
 					</Button>
