@@ -310,7 +310,11 @@ async function makeJob(
 	{ card, event, judgment, policy, signal, accepted, now }: JobArgs,
 	ctx: Context,
 ): Promise<string> {
-	const objective = (judgment.objective ?? "").trim() || fallbackObjective(card.brief, event.payload);
+	const asked = (judgment.objective ?? "").trim() || fallbackObjective(card.brief, event.payload);
+	// The plane's playbook: the house rules every job of this plane carries in its objective.
+	const rules = policy.playbook.trim();
+	const objective =
+		rules === "" || asked.includes(rules) ? asked : `${asked}\n\nHouse rules for this plane:\n${rules}`;
 	const name = firstLine(objective, 60) || "Job";
 	const { thing } = await makeThing(
 		things,

@@ -189,6 +189,7 @@ export default defineFacet((host, self) => {
 			const record = store.policies.at(thing);
 			const plane = self.derive([record], ([state]) => state.plane);
 			const goals = self.derive([record], ([state]) => state.goals);
+			const playbook = self.derive([record], ([state]) => state.playbook);
 			const mode = self.derive([record], ([state]) => state.mode);
 			const dailyJobs = self.derive([record], ([state]) => state.dailyJobs);
 			const dailyResearch = self.derive([record], ([state]) => state.dailyResearch);
@@ -201,6 +202,7 @@ export default defineFacet((host, self) => {
 			return {
 				plane: () => plane,
 				goals: () => goals,
+				playbook: () => playbook,
 				mode: () => mode,
 				dailyJobs: () => dailyJobs,
 				dailyResearch: () => dailyResearch,
@@ -218,6 +220,7 @@ export default defineFacet((host, self) => {
 							state: {
 								plane: now.plane,
 								goals: patch.goals ?? now.goals,
+								playbook: patch.playbook ?? now.playbook,
 								mode: patch.mode ?? now.mode,
 								dailyJobs: patch.dailyJobs ?? now.dailyJobs,
 								dailyResearch: patch.dailyResearch ?? now.dailyResearch,

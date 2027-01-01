@@ -34,11 +34,12 @@ import { proactivePlugin } from "./plugin.ts";
 
 /**
  * One plane's policy, by its Policy thing's id. Version 2 added `plane`; version 3 `approvalMinutes`; version 4
- * `deciderUrl` and `deciderModel`. An older document reads with the defaults for the fields it lacks.
+ * `deciderUrl` and `deciderModel`; version 5 `playbook`. An older document reads with the defaults for the fields it
+ * lacks.
  */
 export const PolicyDoc = proactivePlugin.document("policy-state", {
 	schema: PolicyState,
-	version: 4,
+	version: 5,
 	keyed: true,
 	persist: true,
 	initial: () => ({ ...DEFAULT_POLICY }),
@@ -461,6 +462,7 @@ export function serveKernel(host: FacetHost<PiRoamPrincipal>): void {
 					(draft) => {
 						draft.plane = state.plane;
 						draft.goals = state.goals;
+						draft.playbook = state.playbook;
 						draft.mode = state.mode;
 						draft.dailyJobs = state.dailyJobs;
 						draft.dailyResearch = state.dailyResearch;

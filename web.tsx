@@ -72,6 +72,7 @@ export default defineFacet((_host, self) => {
 				component: PolicyScreen,
 				read: [
 					"goals",
+					"playbook",
 					"mode",
 					"dailyJobs",
 					"dailyResearch",
@@ -240,6 +241,7 @@ function PolicyScreen({
 	typeof PolicyKind,
 	[
 		"goals",
+		"playbook",
 		"mode",
 		"dailyJobs",
 		"dailyResearch",
@@ -253,6 +255,7 @@ function PolicyScreen({
 >) {
 	const {
 		goals,
+		playbook,
 		mode,
 		dailyJobs,
 		dailyResearch,
@@ -267,6 +270,7 @@ function PolicyScreen({
 	const action = useAction(held);
 	const { t } = useMessages(messages);
 	const [nextGoals, setNextGoals] = useState(goals);
+	const [nextPlaybook, setNextPlaybook] = useState(playbook);
 	const [nextMode, setNextMode] = useState(mode);
 	const [nextDailyJobs, setNextDailyJobs] = useState(String(dailyJobs));
 	const [nextDailyResearch, setNextDailyResearch] = useState(String(dailyResearch));
@@ -283,6 +287,7 @@ function PolicyScreen({
 	];
 	const dirty =
 		nextGoals !== goals ||
+		nextPlaybook !== playbook ||
 		nextMode !== mode ||
 		nextDailyJobs !== String(dailyJobs) ||
 		nextDailyResearch !== String(dailyResearch) ||
@@ -298,6 +303,7 @@ function PolicyScreen({
 			write.configure(
 				{
 					goals: nextGoals,
+					playbook: nextPlaybook,
 					mode: nextMode,
 					dailyJobs: Number(nextDailyJobs) || 0,
 					dailyResearch: Number(nextDailyResearch) || 0,
@@ -326,6 +332,18 @@ function PolicyScreen({
 					value={nextGoals}
 				/>
 				<Field.Description>{t("goalsHint")}</Field.Description>
+			</Field.Root>
+			<Field.Root>
+				<Field.Label>{t("playbook")}</Field.Label>
+				<TextArea
+					data-policy-playbook
+					disabled={write === undefined}
+					onChange={(event) => setNextPlaybook(event.target.value)}
+					placeholder={t("playbookPlaceholder")}
+					rows={6}
+					value={nextPlaybook}
+				/>
+				<Field.Description>{t("playbookHint")}</Field.Description>
 			</Field.Root>
 			<RowList>
 				<PickRow

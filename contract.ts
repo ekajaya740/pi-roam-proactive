@@ -66,6 +66,8 @@ const policyFields = {
 	plane: str(),
 	/** What this plane is working on: the judgment layer's anchor for relevance. */
 	goals: str(),
+	/** House rules for jobs of this plane: appended to each job's objective (what to do, what to avoid). */
+	playbook: str(),
 	/** Observe: decisions are drafts only; auto: per-job opt-in may run unattended. */
 	mode: PlaneMode,
 	/** Most jobs accepted a day. */
@@ -95,6 +97,7 @@ export type PolicyState = Static<typeof PolicyState>;
 export const DEFAULT_POLICY: PolicyState = {
 	plane: "",
 	goals: "",
+	playbook: "",
 	mode: "observe",
 	dailyJobs: 50,
 	dailyResearch: 10,
@@ -112,6 +115,7 @@ export const PolicyView = proactivePlugin.view("policy");
 /** What Configure changes on a policy: each field left out stays as it is. */
 export const PolicyConfig = obj({
 	goals: opt(str()),
+	playbook: opt(str()),
 	mode: opt(PlaneMode),
 	dailyJobs: opt(int()),
 	dailyResearch: opt(int()),
@@ -137,6 +141,7 @@ export const PolicyKind = proactivePlugin.thing("policy", {
 			gives: [
 				"plane",
 				"goals",
+				"playbook",
 				"mode",
 				"dailyJobs",
 				"dailyResearch",

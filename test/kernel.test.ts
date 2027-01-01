@@ -294,6 +294,7 @@ it("migrates older job, policy and trigger documents: missing fields take the de
 	assert.deepEqual(PolicyDoc.migrate(oldPolicy, 1, context), {
 		...oldPolicy,
 		plane: "",
+		playbook: "",
 		approvalMinutes: 15,
 		deciderUrl: "",
 		deciderModel: "",
@@ -301,6 +302,7 @@ it("migrates older job, policy and trigger documents: missing fields take the de
 	const v2Policy = { ...oldPolicy, plane: "p1" };
 	assert.deepEqual(PolicyDoc.migrate(v2Policy, 2, context), {
 		...v2Policy,
+		playbook: "",
 		approvalMinutes: 15,
 		deciderUrl: "",
 		deciderModel: "",
@@ -308,9 +310,12 @@ it("migrates older job, policy and trigger documents: missing fields take the de
 	const v3Policy = { ...oldPolicy, plane: "p1", approvalMinutes: 30 };
 	assert.deepEqual(PolicyDoc.migrate(v3Policy, 3, context), {
 		...v3Policy,
+		playbook: "",
 		deciderUrl: "",
 		deciderModel: "",
 	});
+	const v4Policy = { ...v3Policy, deciderUrl: "", deciderModel: "" };
+	assert.deepEqual(PolicyDoc.migrate(v4Policy, 4, context), { ...v4Policy, playbook: "" });
 	const oldTrigger = { source: "timer", brief: "", everyMinutes: 0, enabled: false };
 	assert.deepEqual(TriggerDoc.migrate(oldTrigger, 1, context), {
 		...oldTrigger,

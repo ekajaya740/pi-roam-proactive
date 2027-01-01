@@ -279,6 +279,29 @@ it("triage writes signals and draft jobs in observe mode, and never judges an ev
 	});
 });
 
+it("appends the plane's playbook to a job's objective", async () => {
+	await withServer(async (k) => {
+		const { plane, policy, trigger } = await seed(k);
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const row = (await store.listPolicies({}, ctx)).find((r) => r.policy === policy)!;
+			await store.savePolicy({ policy, state: { ...row.state, playbook: "Never create placeholders." } }, ctx);
+		}, context);
+		const now = Date.now();
+		await addEvent(k, { plane, trigger, dedupe: "hook:1", payload: "kernel inbox triage plan", now });
+		await triageOnce(k.host, context, ruleDecider(), now);
+		await k.host.root(async (ctx) => {
+			const store = await ctx.get(KernelStore, {});
+			const jobs = await store.listJobs({}, ctx);
+			assert.equal(jobs.length, 1);
+			assert.equal(
+				jobs[0]!.state.objective,
+				"watch for news\n\nHouse rules for this plane:\nNever create placeholders.",
+			);
+		}, context);
+	});
+});
+
 it("in auto mode an accept queues the job until the throttle point, then drafts", async () => {
 	await withServer(async (k) => {
 		const { plane, policy, trigger } = await seed(k);

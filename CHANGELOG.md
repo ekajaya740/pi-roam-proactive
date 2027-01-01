@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.18.0] - 2026-12-31
+
+### Added — Policy playbook
+
+- Policy gained `playbook` (Policy page: Playbook field; PolicyDoc v5 with migration): house rules for the plane that
+  triage appends to every job's objective ("House rules for this plane: …") — so do's, don'ts and output rules
+  (e.g. "skip unreadable posts, never create placeholder Resources") travel with every job without repeating them in
+  the trigger brief.
+- Tests: migration from v4 and a triage test that the playbook lands in the job objective.
+
 ## [0.17.0] - 2026-12-31
 
 ### Changed — action feedback and a clearer job/run separation
